@@ -24,3 +24,6 @@
 //! # Errors
 //! - [`ParseError`] — `{ message, span, expected: Vec<String>, found: String }`
 //!   `.into_diagnostic()` converts to [`Diagnostic`]
+
+#[cfg(test)]
+mod tests;
