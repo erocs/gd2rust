@@ -48,3 +48,6 @@
 //!
 //! # Errors
 //! - [`LexError`] — `{ message, span }`; `.into_diagnostic()` converts to [`Diagnostic`]
+
+#[cfg(test)]
+mod tests;
