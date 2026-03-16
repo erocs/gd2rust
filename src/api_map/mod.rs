@@ -1,0 +1,69 @@
+//! `ApiMap` trait — translates GDScript built-in function and method calls into
+//! target-language equivalents.
+//!
+//! See `docs/api/api-map.md` for the full API specification.
+//!
+//! Implemented once per backend and injected into the Code Generator.
+//! The concrete Rust + gdext implementation lives in `backends/rust_gdext/`.
+//!
+//! The Code Generator delegates every call expression to `ApiMap` first; `None` means
+//! emit a regular call unchanged.
+//!
+//! # Types
+//! - [`MappedCall`] — `{ expression: String, required_imports: Vec<String> }`
+//!   - `new(expression)` — no imports
+//!   - `with_import(expression, import)` — single import; Code Generator deduplicates
+//!
+//! # Trait
+//! ```text
+//! pub trait ApiMap: Send + Sync {
+//!     fn map_free_call(&self, name: &str, arg_types: &[InferredType]) -> Option<MappedCall>;
+//!     fn map_method_call(&self, receiver_type: &InferredType, method: &str,
+//!                        arg_types: &[InferredType]) -> Option<MappedCall>;
+//! }
+//! ```
+//!
+//! ## Routing in the Code Generator
+//! 1. Bare `Name` callee → `map_free_call(name, arg_types)`
+//! 2. `Attribute(receiver, method)` → `map_method_call(receiver.inferred_type, method, arg_types)`
+//! 3. Both return `None` → emit as-is
+//!
+//! # `RustGdextApiMap` — free call mappings (reference)
+//! | GDScript              | Rust output                                 |
+//! |-----------------------|---------------------------------------------|
+//! | `print(x)`            | `godot_print!("{}", {x})`                   |
+//! | `printerr(x)`         | `godot_error!("{}", {x})`                   |
+//! | `push_warning(x)`     | `godot_warn!("{}", {x})`                    |
+//! | `len(x)`              | `{x}.len()`                                 |
+//! | `range(n)`            | `0..{n}`                                    |
+//! | `range(a,b)`          | `{a}..{b}`                                  |
+//! | `range(a,b,step)`     | `({a}..{b}).step_by({step})`               |
+//! | `abs/min/max/clamp`   | method calls (`.abs()`, `.min()`, …)        |
+//! | `floor/ceil/round/sqrt` | method calls                              |
+//! | `pow(x,y)` float/int  | `.powf({y})` / `.pow({y} as u32)`          |
+//! | `sin/cos/tan/atan2`   | method calls                                |
+//! | `str(x)`              | `{x}.to_string()`                           |
+//! | `int(x)` / `float(x)` | `{x} as i64` / `{x} as f64`               |
+//! | `typeof(x)`           | `{x}.get_type()`                            |
+//! | `is_instance_valid(x)`| `{x}.is_instance_valid()`                   |
+//! | `deg_to_rad/rad_to_deg` | `.to_radians()` / `.to_degrees()`         |
+//! | `lerp(a,b,t)`         | `{a} + ({b} - {a}) * {t}`                  |
+//! | `randi()`             | `rand::random::<i64>()` + `use rand;`       |
+//! | `randf()`             | `rand::random::<f64>()` + `use rand;`       |
+//! | `randi_range(a,b)`    | `rand::thread_rng().gen_range({a}..={b})` + `use rand::Rng;` |
+//!
+//! # `RustGdextApiMap` — method call mappings (reference)
+//! ## Node self-methods (receiver is a `Node` subclass)
+//! | GDScript method       | Rust output                               |
+//! |-----------------------|-------------------------------------------|
+//! | `get_node("Path")`    | `self.base().get_node_as::<Node>("Path")` |
+//! | `add_child(n)`        | `self.base_mut().add_child({n})`          |
+//! | `queue_free()`        | `self.base_mut().queue_free()`            |
+//! | `emit_signal(n, ...)` | `self.base_mut().emit_signal({n}.into(), &[...])` |
+//!
+//! ## Singleton methods
+//! | GDScript                     | Rust output                                        |
+//! |------------------------------|----------------------------------------------------|
+//! | `Input.is_action_pressed(a)` | `Input::singleton().is_action_pressed({a}.into())` |
+//! | `Input.get_axis(neg, pos)`   | `Input::singleton().get_axis({neg}.into(), {pos}.into())` |
+//! | `Input.get_vector(…)`        | `Input::singleton().get_vector(…)`                 |

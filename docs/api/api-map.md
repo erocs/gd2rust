@@ -1,0 +1,235 @@
+# API: ApiMap Trait (`api_map`)
+
+`ApiMap` translates GDScript built-in function and method calls into target-language
+equivalents. It is implemented once per backend and injected into the Code Generator.
+The Code Generator delegates every call expression to `ApiMap.map_call()` first; if
+`None` is returned the call is emitted as a regular method call.
+
+---
+
+## `MappedCall`
+
+The result of a successful built-in call translation.
+
+```rust
+#[derive(Debug, Clone, PartialEq)]
+pub struct MappedCall {
+    /// The complete target-language call expression, ready to embed in source.
+    /// e.g. `godot_print!("{}", x)` or `x.abs()`
+    pub expression: String,
+
+    /// Any `use` / `using` statements the expression requires.
+    /// The Code Generator deduplicates and emits these at the top of the file.
+    pub required_imports: Vec<String>,
+}
+
+impl MappedCall {
+    pub fn new(expression: impl Into<String>) -> Self;
+    pub fn with_import(expression: impl Into<String>, import: impl Into<String>) -> Self;
+}
+```
+
+---
+
+## `ApiMap` Trait
+
+```rust
+pub trait ApiMap: Send + Sync {
+    /// Attempt to translate a free (non-method) GDScript function call.
+    ///
+    /// `name`      — the bare function name: "print", "len", "range", "abs", etc.
+    /// `arg_types` — inferred types of the arguments, in order.
+    ///               Used to disambiguate overloaded mappings (e.g. `pow(int,int)`
+    ///               vs `pow(float,float)`).
+    ///
+    /// Returns Some(MappedCall) if this is a known built-in with a translation.
+    /// Returns None to signal the Code Generator to emit a regular call.
+    fn map_free_call(
+        &self,
+        name: &str,
+        arg_types: &[InferredType],
+    ) -> Option<MappedCall>;
+
+    /// Attempt to translate a method call on a typed receiver.
+    ///
+    /// `receiver_type` — the inferred type of the object the method is called on.
+    ///               For singleton access (e.g. `Input.get_axis`), this is
+    ///               `InferredType::Class("Input")`.
+    ///               For self-methods (e.g. `get_node`, `move_and_slide`), this is
+    ///               the class type of `self`.
+    /// `method`    — the method name.
+    /// `arg_types` — inferred types of the arguments, in order.
+    ///
+    /// Returns Some(MappedCall) if this is a known built-in with a translation.
+    /// Returns None to signal the Code Generator to emit a regular method call.
+    fn map_method_call(
+        &self,
+        receiver_type: &InferredType,
+        method: &str,
+        arg_types: &[InferredType],
+    ) -> Option<MappedCall>;
+}
+```
+
+### Routing in the Code Generator
+
+When the Code Generator encounters a `Call` expression:
+
+1. If `callee` is a bare `Name` → calls `map_free_call(name, arg_types)`
+2. If `callee` is `Attribute(receiver_expr, method_name)` → calls
+   `map_method_call(receiver_expr.inferred_type, method_name, arg_types)`
+3. If both return `None` → emit as a regular call with no special translation
+
+---
+
+## Rust + gdext Implementation (`backends/rust_gdext/api_map.rs`)
+
+```rust
+pub struct RustGdextApiMap;
+
+impl ApiMap for RustGdextApiMap { ... }
+```
+
+### `map_free_call` — built-in free function mappings
+
+| GDScript call | Mapped expression | Import required |
+|---------------|------------------|-----------------|
+| `print(x)` | `godot_print!("{}", {x})` | — |
+| `print(x, y, ...)` | `godot_print!("{} {}", {x}, {y}, ...)` | — |
+| `printerr(x)` | `godot_error!("{}", {x})` | — |
+| `push_error(x)` | `godot_error!("{}", {x})` | — |
+| `push_warning(x)` | `godot_warn!("{}", {x})` | — |
+| `len(x)` | `{x}.len()` | — |
+| `range(n)` | `0..{n}` | — |
+| `range(a, b)` | `{a}..{b}` | — |
+| `range(a, b, step)` | `({a}..{b}).step_by({step})` | — |
+| `abs(x)` | `{x}.abs()` | — |
+| `min(a, b)` | `{a}.min({b})` | — |
+| `max(a, b)` | `{a}.max({b})` | — |
+| `clamp(x, lo, hi)` | `{x}.clamp({lo}, {hi})` | — |
+| `floor(x)` | `{x}.floor()` | — |
+| `ceil(x)` | `{x}.ceil()` | — |
+| `round(x)` | `{x}.round()` | — |
+| `sqrt(x)` | `{x}.sqrt()` | — |
+| `pow(x, y)` (float) | `{x}.powf({y})` | — |
+| `pow(x, y)` (int) | `{x}.pow({y} as u32)` | — |
+| `sin(x)` | `{x}.sin()` | — |
+| `cos(x)` | `{x}.cos()` | — |
+| `tan(x)` | `{x}.tan()` | — |
+| `atan2(y, x)` | `{y}.atan2({x})` | — |
+| `str(x)` | `{x}.to_string()` | — |
+| `int(x)` | `{x} as i64` | — |
+| `float(x)` | `{x} as f64` | — |
+| `typeof(x)` | `{x}.get_type()` | — |
+| `is_instance_valid(x)` | `{x}.is_instance_valid()` | — |
+| `is_nan(x)` | `{x}.is_nan()` | — |
+| `sign(x)` | `{x}.signum()` | — |
+| `deg_to_rad(x)` | `{x}.to_radians()` | — |
+| `rad_to_deg(x)` | `{x}.to_degrees()` | — |
+| `lerp(a, b, t)` | `{a} + ({b} - {a}) * {t}` | — |
+| `snapped(x, step)` | `({x} / {step}).round() * {step}` | — |
+| `wrapi(x, min, max)` | `/* wrapi */ {x}.rem_euclid({max} - {min}) + {min}` | — |
+| `wrapf(x, min, max)` | `/* wrapf */ {x}.rem_euclid({max} - {min}) + {min}` | — |
+| `randi()` | `rand::random::<i64>()` | `use rand;` |
+| `randf()` | `rand::random::<f64>()` | `use rand;` |
+| `randi_range(a, b)` | `rand::thread_rng().gen_range({a}..={b})` | `use rand::Rng;` |
+| `randf_range(a, b)` | `rand::thread_rng().gen_range({a}..={b})` | `use rand::Rng;` |
+| `seed(x)` | `/* seed not directly supported; see docs */` | — |
+
+### `map_method_call` — node self-method mappings
+
+These fire when `receiver_type` is the class type of `self` (i.e. a subclass of `Node`).
+
+| GDScript method | Mapped expression |
+|-----------------|------------------|
+| `get_node("Path")` | `self.base().get_node_as::<Node>("Path")` |
+| `get_node_or_null("Path")` | `self.base().try_get_node_as::<Node>("Path")` |
+| `has_node("Path")` | `self.base().has_node("Path".into())` |
+| `add_child(node)` | `self.base_mut().add_child({node})` |
+| `remove_child(node)` | `self.base_mut().remove_child({node})` |
+| `queue_free()` | `self.base_mut().queue_free()` |
+| `get_parent()` | `self.base().get_parent()` |
+| `get_tree()` | `self.base().get_tree()` |
+| `get_viewport()` | `self.base().get_viewport()` |
+| `emit_signal(name, ...)` | `self.base_mut().emit_signal({name}.into(), &[...])` |
+
+### `map_method_call` — singleton mappings
+
+These fire when `receiver_type` is `InferredType::Class("Input")` etc.
+
+| GDScript | `receiver_type` | Mapped expression |
+|----------|----------------|------------------|
+| `Input.is_action_pressed(a)` | `Class("Input")` | `Input::singleton().is_action_pressed({a}.into())` |
+| `Input.is_action_just_pressed(a)` | `Class("Input")` | `Input::singleton().is_action_just_pressed({a}.into())` |
+| `Input.is_action_just_released(a)` | `Class("Input")` | `Input::singleton().is_action_just_released({a}.into())` |
+| `Input.get_axis(neg, pos)` | `Class("Input")` | `Input::singleton().get_axis({neg}.into(), {pos}.into())` |
+| `Input.get_vector(nl, pl, nu, pu)` | `Class("Input")` | `Input::singleton().get_vector({nl}.into(), {pl}.into(), {nu}.into(), {pu}.into())` |
+| `Input.get_action_strength(a)` | `Class("Input")` | `Input::singleton().get_action_strength({a}.into())` |
+
+---
+
+## Example Usage in Tests
+
+```rust
+#[test]
+fn test_map_free_print() {
+    let am = RustGdextApiMap;
+    let result = am.map_free_call("print", &[InferredType::Int]).unwrap();
+    assert!(result.expression.contains("godot_print!"));
+}
+
+#[test]
+fn test_map_free_len() {
+    let am = RustGdextApiMap;
+    let result = am.map_free_call("len", &[InferredType::UntypedArray]).unwrap();
+    assert!(result.expression.contains(".len()"));
+}
+
+#[test]
+fn test_map_free_range_two_args() {
+    let am = RustGdextApiMap;
+    let result = am.map_free_call("range", &[InferredType::Int, InferredType::Int]).unwrap();
+    assert!(result.expression.contains(".."));
+}
+
+#[test]
+fn test_unknown_free_call_returns_none() {
+    let am = RustGdextApiMap;
+    assert!(am.map_free_call("my_custom_func", &[]).is_none());
+}
+
+#[test]
+fn test_map_input_singleton_via_method_call() {
+    let am = RustGdextApiMap;
+    let result = am.map_method_call(
+        &InferredType::Class("Input".into()),
+        "is_action_pressed",
+        &[InferredType::GdString],
+    ).unwrap();
+    assert!(result.expression.contains("Input::singleton()"));
+    assert!(result.expression.contains("is_action_pressed"));
+}
+
+#[test]
+fn test_map_self_method_get_node() {
+    let am = RustGdextApiMap;
+    // receiver is the player's own class type
+    let result = am.map_method_call(
+        &InferredType::Class("Player".into()),
+        "get_node",
+        &[InferredType::GdString],
+    ).unwrap();
+    assert!(result.expression.contains("self.base()"));
+    assert!(result.expression.contains("get_node_as"));
+}
+
+#[test]
+fn test_unknown_method_call_returns_none() {
+    let am = RustGdextApiMap;
+    assert!(am.map_method_call(
+        &InferredType::Class("Player".into()),
+        "take_damage",
+        &[InferredType::Int],
+    ).is_none());
+}
+```
