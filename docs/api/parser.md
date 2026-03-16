@@ -52,6 +52,57 @@ pub fn parse(tokens: &[Spanned<Token>]) -> (ast::File, Vec<ParseError>);
 
 ---
 
+## Operator Precedence
+
+The table below defines how the parser resolves ambiguity in expressions.
+Level 1 binds most tightly (highest precedence); level 22 binds least tightly (lowest).
+
+| Level | Operator(s) | Description | Associativity |
+|-------|-------------|-------------|---------------|
+| 1 | literals, `Ident`, `SelfKw`, `Super`, `$Ident`, `%Ident` | Primary expressions | — |
+| 2 | `x[i]` | Subscript | left |
+| 3 | `x.attr` | Attribute access | left |
+| 4 | `x(args)` | Function/method call | left |
+| 5 | `await x` | Await expression | prefix |
+| 6 | `x is T`, `x is not T` (`Is`, `Is`+`Not`) | Type check | left |
+| 7 | `x ** y` (`StarStar`) | Exponentiation | **left** |
+| 8 | `~x` (`Tilde`) | Bitwise NOT | prefix |
+| 9 | `+x`, `-x` (`Plus`, `Minus`) | Identity / Negation | prefix |
+| 10 | `*`, `/`, `%` (`Star`, `Slash`, `Percent`) | Multiplicative | left |
+| 11 | `+`, `-` (`Plus`, `Minus`) | Additive | left |
+| 12 | `<<`, `>>` (`LtLt`, `GtGt`) | Bit shift | left |
+| 13 | `&` (`Amp`) | Bitwise AND | left |
+| 14 | `^` (`Caret`) | Bitwise XOR | left |
+| 15 | `\|` (`Pipe`) | Bitwise OR | left |
+| 16 | `==`, `!=`, `<`, `>`, `<=`, `>=` | Comparison, **non-chaining** | left |
+| 17 | `in`, `not in` (`In`, `Not`+`In`) | Inclusion checking | left |
+| 18 | `not x`, `!x` (`Not`) | Logical NOT | prefix |
+| 19 | `and`, `&&` (`And`) | Logical AND | left |
+| 20 | `or`, `\|\|` (`Or`) | Logical OR | left |
+| 21 | `x if c else y` | Ternary conditional | right |
+| 22 | `x as T` (`As`) | Type cast | left |
+
+### Notes
+
+- **`**` is left-associative**: `2 ** 2 ** 3` parses as `(2 ** 2) ** 3` = 64.
+- **`**` has higher precedence than unary `-`/`+`/`~`**: so `-a ** 2` parses as
+  `-(a ** 2)`, not `(-a) ** 2`.
+- **Comparison operators do not chain**: `a < b < c` is a parse error. Use
+  `a < b and b < c` instead.
+- **`not in`** is two tokens (`Not`, `In`) that the parser joins into a single binary
+  operator. Similarly **`is not`** (`Is`, `Not`) is a single negated type-check operator.
+- **`$Ident`** (`Dollar` + `Ident`) produces `ExprKind::GetNode`. **`%Ident`** (`Percent`
+  + `Ident`) at expression-start produces `ExprKind::UniqueNode`. `Percent` in an infix
+  position remains the modulo operator. Disambiguation is purely positional.
+- **`as`** is a type-cast expression, not a statement. Its right operand must be a type
+  name (`Ident`), not a general expression.
+- **Assignment** (`=`, `+=`, `-=`, …) is a **statement**, not an expression, and does not
+  appear in this table.
+- **Ternary** right-associativity means `a if c1 else b if c2 else d` parses as
+  `a if c1 else (b if c2 else d)`.
+
+---
+
 ## Example Usage in Tests
 
 ```rust
