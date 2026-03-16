@@ -32,3 +32,9 @@
 //! - `err(msg)` — build a `Diagnostic::Error` with a dummy span
 //! - `assert_error_count(bag, n)` — assert exactly n errors
 //! - `assert_has_error(bag, substr)` — assert at least one error message contains `substr`
+
+#[cfg(test)]
+pub mod test_utils;
+
+#[cfg(test)]
+mod tests;
