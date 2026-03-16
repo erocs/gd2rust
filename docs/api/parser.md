@@ -49,6 +49,105 @@ pub fn parse(tokens: &[Spanned<Token>]) -> (ast::File, Vec<ParseError>);
 - `Func.is_coroutine` is `true` if any `Await` expression appears anywhere in
   the function body (checked recursively through nested blocks); `false` otherwise.
   This is a syntactic property requiring no type information.
+  **Scope boundary:** an `await` inside a nested `func` definition (lambda or
+  inner-class method) does **not** set `is_coroutine` on the enclosing function —
+  each `Func` node tracks only awaits that belong to its own body, not to any
+  nested `Func` node within it.
+
+  ```gdscript
+  func outer():
+      var fn = func():
+          await signal_timeout  # sets is_coroutine on the lambda, NOT on outer
+      fn.call()
+  # outer.is_coroutine == false
+  # lambda Func node: is_coroutine == true
+  ```
+
+### Error Recovery
+
+The parser always returns a valid `ast::File`. When syntax errors are encountered
+it applies best-effort recovery so that as many items as possible are still parsed.
+
+**Guarantees:**
+
+- The returned `ast::File` is never `None` and never causes a panic.
+- Recovery is triggered at the item boundary (top-level) and at the statement
+  boundary (inside function bodies). The parser skips tokens until it reaches
+  a synchronisation point, then resumes parsing.
+- Synchronisation points are: `Newline` at the top level; `Newline` or `Dedent`
+  inside a function body.
+- Constructs that trigger recovery: missing `:` after `func`/`if`/`for`/`while`,
+  unmatched `(` / `[` / `{`, and any unexpected token at the start of a statement.
+- Items parsed before the first error are always present in `ast::File.items`.
+  Items after a recovery point may be missing if the parser could not re-sync.
+- Each `ParseError` in the returned `Vec` corresponds to one recovery event;
+  the `expected` field lists what the parser needed, `found` what it saw.
+
+---
+
+## AST Grammar Summary
+
+The parser produces an `ast::File`. Full type definitions are in
+[`docs/api/ast.md`](ast.md). The tree structure is summarised below for quick
+reference when reading or writing tests.
+
+```
+File
+└── items: Vec<Item>
+    ├── ClassVar  { name, type_hint?, default_value?, annotations, inferred_type }
+    ├── Func      { name, params: Vec<Param>, return_type?, body: Vec<Stmt>,
+    │               is_static, is_coroutine, is_virtual, virtual_trait,
+    │               inferred_return_type }
+    ├── Signal    { name, params: Vec<Param> }
+    ├── GdEnum    { name, variants: Vec<EnumVariant { name, explicit_value? }> }
+    ├── Const     { name, type_hint?, value: Expr, inferred_type }
+    └── InnerClass{ name, extends?, items: Vec<Item> }
+
+Param { name, type_hint?, default_value?, inferred_type }
+
+TypeExpr
+├── Named(Spanned<String>)                          // int, Node2D
+└── Parameterized(Spanned<String>, Vec<TypeExpr>)   // Array[int], Dictionary[String, int]
+
+StmtKind
+├── If       { condition, then_body, elif_branches, else_body? }
+├── For      { variable, type_hint?, iterable, body }
+├── While    { condition, body }
+├── Match    { value, arms: Vec<MatchArm { pattern, guard?, body }> }
+├── Return(Expr?)
+├── Assign       { target, value }
+├── AugAssign    { target, op, value }  (op: Add|Sub|Mul|Div|Mod|BitAnd|BitOr|BitXor|Shl|Shr)
+├── VarDecl  { name, type_hint?, initializer?, is_inferred }
+├── ExprStmt(Expr)
+├── Pass | Break | Continue
+
+MatchPattern
+├── Wildcard                        // _
+├── Literal(Expr)                   // 1, "foo", true
+├── Binding { name, inferred_type } // var x
+├── EnumVariant { enum_name, variant }  // MyEnum.VALUE
+├── Array(Vec<MatchPattern>)            // [a, b, _]
+├── Rest                                // .. (rest/spread inside Array)
+└── Alternative(Vec<MatchPattern>)      // 1, 2, 3
+
+ExprKind
+├── IntLit(i64) | FloatLit(f64) | StringLit(String) | BoolLit(bool) | Null
+├── Name(String) | SelfExpr | SuperExpr
+├── Attribute(Expr, Spanned<String>)
+├── Subscript(Expr, Expr)
+├── Call         { callee, args: Vec<Expr>, kwargs: Vec<(String, Expr)> }
+├── BinOp(Expr, BinOp, Expr)    // see Operator Precedence table
+├── UnaryOp(UnaryOp, Expr)      // UnaryOp: Neg | Not | BitNot
+├── Await(Expr)
+├── Ternary      { condition, then_expr, else_expr }
+├── Lambda       { params, body: Vec<Stmt>, is_coroutine }
+├── Array(Vec<Expr>) | Dict(Vec<(Expr, Expr)>)
+├── GetNode(Spanned<String>)    // $NodePath
+└── UniqueNode(Spanned<String>) // %UniqueName
+```
+
+> All `inferred_*` fields are `None` after parsing. They are filled by the
+> Type Inferrer.
 
 ---
 

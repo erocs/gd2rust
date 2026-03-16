@@ -39,3 +39,6 @@
 //! `pub(crate)` builder used exclusively here to construct the `TypeEnv` handed to codegen.
 //! Supports `push_scope`/`pop_scope` for lexical scoping; `.build()` freezes it.
 //! Defined in `shared` but accessible only within this module.
+
+#[cfg(test)]
+mod tests;

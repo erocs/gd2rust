@@ -304,8 +304,17 @@ pub enum MatchPattern {
         name: Spanned<String>,
         inferred_type: Option<InferredType>,
     },
-    EnumVariant(Spanned<String>),     // MyEnum.VALUE
+    /// A qualified enum variant pattern. Stores each component separately
+    /// so downstream stages can extract the enum type name and variant name
+    /// without splitting on `.`.
+    EnumVariant {
+        enum_name: Spanned<String>,
+        variant: Spanned<String>,
+    },                                // MyEnum.VALUE
     Array(Vec<MatchPattern>),         // [a, b, _]
+    /// Rest / spread pattern inside an array pattern. Matches zero or more
+    /// remaining elements. Corresponds to the `..` token in GDScript 4.
+    Rest,                             // ..
     Alternative(Vec<MatchPattern>),   // 1, 2, 3
 }
 ```
@@ -350,6 +359,8 @@ pub struct VarDecl {
     /// The right-hand side expression. None for `var x: Type` with no default.
     /// Always Some for the `:=` inferred form.
     pub initializer: Option<Expr>,
+    /// Invariant: `is_inferred == true` implies `initializer.is_some()`.
+    /// The `:=` form always requires a right-hand side expression.
     pub is_inferred: bool,      // true if declared with :=
     /// Filled by Type Inferrer.
     pub inferred_type: Option<InferredType>,
@@ -416,7 +427,12 @@ pub enum ExprKind {
     },
     Lambda {
         params: Vec<Param>,
-        body: Box<Expr>,
+        /// Full statement body (mirrors `Func.body`).
+        /// Supports `return`, `var`, loops, and all other statements.
+        body: Vec<Stmt>,
+        /// Filled by Parser: true if any `Await` expression appears anywhere
+        /// in this lambda's body (same scoping rule as `Func.is_coroutine`).
+        is_coroutine: bool,
     },
 
     // Compound literals

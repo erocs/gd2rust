@@ -41,7 +41,7 @@
 //! - [`ForStmt`] — `variable`, `type_hint`, `iterable`, `body`
 //! - [`WhileStmt`] — `condition`, `body`
 //! - [`MatchStmt`] — `value`, `arms: Vec<MatchArm>`
-//! - [`MatchPattern`] — `Wildcard | Literal | Binding { name, inferred_type } | EnumVariant | Array | Alternative`
+//! - [`MatchPattern`] — `Wildcard | Literal | Binding { name, inferred_type } | EnumVariant { enum_name, variant } | Array | Rest | Alternative`
 //! - [`VarDecl`] — `name`, `type_hint`, `initializer`, `is_inferred` (`:=`), `inferred_type`
 //! - [`AugAssignOp`] — `Add Sub Mul Div Mod BitAnd BitOr BitXor Shl Shr`
 //!
@@ -52,10 +52,13 @@
 //! - Calls: `Call { callee, args, kwargs }`
 //! - Operators: `BinOp(Box<Expr>, BinOp, Box<Expr>)`, `UnaryOp(UnaryOp, Box<Expr>)`
 //! - GDScript-specific: `Await(Box<Expr>)`, `Ternary { condition, then_expr, else_expr }`,
-//!   `Lambda { params, body }`
+//!   `Lambda { params, body: Vec<Stmt>, is_coroutine }`
 //! - Compound literals: `Array(Vec<Expr>)`, `Dict(Vec<(Expr, Expr)>)`
 //! - Node shorthands: `GetNode(Spanned<String>)` (`$Path`), `UniqueNode(Spanned<String>)` (`%Name`)
 //!
 //! ## Operators
 //! - [`BinOp`]: `Add Sub Mul Div Mod Pow Eq Ne Lt Gt Le Ge And Or BitAnd BitOr BitXor Shl Shr Is IsNot In NotIn As`
 //! - [`UnaryOp`]: `Neg Not BitNot`
+
+#[cfg(test)]
+mod tests;

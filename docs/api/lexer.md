@@ -15,7 +15,7 @@ pub enum Token {
     // ── Literals ─────────────────────────────────────────────────────────────
     IntLit(i64),
     FloatLit(f64),
-    StringLit(String),      // contents with escape sequences resolved
+    StringLit(String),      // contents with escape sequences resolved (see below)
     /// True / False keywords (also usable as literals)
     BoolLit(bool),
     Null,
@@ -114,11 +114,38 @@ pub enum Token {
 }
 ```
 
-> **Note on `$` and `%UniqueNode`:** Both shorthands reuse existing tokens.
-> `Dollar` followed by `Ident` → parser produces `ExprKind::GetNode`.
-> `Percent` followed by `Ident` at the start of an expression → parser produces
-> `ExprKind::UniqueNode`. `Percent` in an infix position remains the modulo operator.
-> The lexer emits `Percent` in both cases; disambiguation is purely positional in the parser.
+### String Escape Sequences
+
+`StringLit` contents have escape sequences resolved before the token value is stored.
+The following escape sequences are valid inside GDScript string literals:
+
+| Escape | Meaning |
+|--------|---------|
+| `\\`   | Literal backslash |
+| `\"`   | Double quote |
+| `\'`   | Single quote |
+| `\n`   | Newline (U+000A) |
+| `\r`   | Carriage return (U+000D) |
+| `\t`   | Horizontal tab (U+0009) |
+| `\b`   | Backspace (U+0008) |
+| `\a`   | Alert / bell (U+0007) |
+| `\u{XXXX}` | Unicode code point (one or more hex digits, e.g. `\u{0041}` → `A`) |
+
+Any other `\X` sequence (e.g. `\q`) is invalid and produces a `LexError`.
+
+### `$` and `%` Node-Shorthand Tokens
+
+Both `$NodePath` and `%UniqueName` shorthands are lexed as **two separate tokens**.
+The lexer does not combine them; it is the parser's job to interpret the pair.
+
+- `$player` → `[Dollar, Ident("player")]`
+- `%health_bar` → `[Percent, Ident("health_bar")]`
+- `x % 2` → `[Ident("x"), Percent, IntLit(2)]` — `Percent` in infix position is the
+  modulo operator; the parser distinguishes by position, not by lexer state.
+
+The lexer **always** emits `Percent` for `%`; whether it means modulo or a unique-node
+prefix is determined purely by the parser based on whether `Percent` appears at the
+start of an expression.
 
 ---
 

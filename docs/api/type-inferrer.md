@@ -105,6 +105,168 @@ pub fn infer(file: ast::File, registry: &ClassRegistry) -> InferResult;
 
 ---
 
+## Inference Rules
+
+### Literal Expressions
+
+| `ExprKind` variant | Inferred type |
+|---|---|
+| `IntLit(_)` | `Int` |
+| `FloatLit(_)` | `Float` |
+| `BoolLit(_)` | `Bool` |
+| `StringLit(_)` | `GdString` |
+| `Null` | `Variant` |
+
+---
+
+### Operators
+
+#### `BinOp` — output type by operator category
+
+| Operator category | Operands | Result |
+|---|---|---|
+| Arithmetic: `Add Sub Mul Div Mod Pow` | `Int` op `Int` | `Int` |
+| Arithmetic: `Add Sub Mul Div Mod Pow` | any operand is `Float` | `Float` |
+| Arithmetic: `Add Sub` | `GdString` + `GdString` | `GdString` |
+| Arithmetic | same vector/color type (e.g. `Vector2 + Vector2`) | that type |
+| Arithmetic | incompatible or unknown operand types | `Variant` + `Warning` |
+| Comparison: `Eq Ne Lt Gt Le Ge` | any operands | `Bool` |
+| Logical: `And Or` | any operands | `Bool` |
+| Bitwise: `BitAnd BitOr BitXor Shl Shr` | `Int` op `Int` | `Int` |
+| `Is IsNot` | any operands | `Bool` |
+| `In NotIn` | any operands | `Bool` |
+| `As` | any operands | `Variant` (cast result not statically known) |
+
+#### `UnaryOp`
+
+| Operator | Operand type | Result |
+|---|---|---|
+| `Neg` (`-`) | `Int` | `Int` |
+| `Neg` (`-`) | `Float` | `Float` |
+| `Neg` (`-`) | other | `Variant` + `Warning` |
+| `Not` (`not` / `!`) | any | `Bool` |
+| `BitNot` (`~`) | `Int` | `Int` |
+| `BitNot` (`~`) | other | `Variant` + `Warning` |
+
+---
+
+### Names and References
+
+| `ExprKind` | Rule |
+|---|---|
+| `Name(s)` | Look up `s` in `TypeEnv` (current scope then class scope). Found → that type. Not found → `Variant` + `UnknownName` error. |
+| `SelfExpr` | `Class(current_class_name)` — from `class_name` declaration or file-path-derived name |
+| `SuperExpr` | `Class(extends_class_name)` if the file has `extends`; otherwise `Class("Object")` |
+
+---
+
+### Access Expressions
+
+| `ExprKind` | Rule |
+|---|---|
+| `Attribute(obj, member)` | Resolve `obj` type, query `ClassRegistry` for the member's type. Found → that type. Unknown member → `Variant` + `UnknownMember` warning. |
+| `Subscript(obj, _idx)` | `TypedArray(T)` → `T`; `UntypedArray` → `Variant`; `Dictionary` → `Variant`; `PackedByteArray` → `Int`; `PackedInt32Array`/`PackedInt64Array` → `Int`; `PackedFloat32Array`/`PackedFloat64Array` → `Float`; `PackedStringArray` → `GdString`; `PackedVector2Array` → `Vector2`; `PackedVector3Array` → `Vector3`; `PackedColorArray` → `Color`; other → `Variant` |
+
+---
+
+### Calls
+
+| Callee kind | Rule |
+|---|---|
+| Local function name in `TypeEnv` | Return type from `TypeEnv.lookup_return_type`. Arity is checked; `ArityMismatch` error on mismatch. |
+| Method on a resolved class (via `ClassRegistry`) | Return type from `ClassRegistry`. |
+| Unknown name | `Variant` + `UnknownName` error |
+| Unknown member on known type | `Variant` + `UnknownMember` error |
+
+---
+
+### Lambda
+
+- A `Lambda` expression always has type `Callable`.
+- `is_coroutine` is set syntactically by the parser (true if any `Await` in the body).
+- All sub-expressions in the body are inferred (contract: every `Expr` node gets `inferred_type: Some(_)`).
+
+---
+
+### Compound Literals
+
+| `ExprKind` | Inferred type |
+|---|---|
+| `Array(_)` | `UntypedArray` — GDScript array literals produce an untyped `Array` |
+| `Dict(_)` | `Dictionary` |
+
+---
+
+### Ternary
+
+`Ternary { condition, then_expr, else_expr }`:
+- `condition`, `then_expr`, and `else_expr` are all inferred.
+- `then_expr` and `else_expr` have the same `InferredType` → result is that type.
+- They differ → widen to `Variant` + `Warning` diagnostic (branch widening; never a hard error).
+
+---
+
+### `Await`
+
+`Await(expr)` → `Variant`. Signal and coroutine return types are not statically known.
+
+---
+
+### Node Shorthands
+
+| `ExprKind` | Inferred type |
+|---|---|
+| `GetNode(_)` (`$Path`) | `Class("Node")` — scene-tree type not statically known |
+| `UniqueNode(_)` (`%Name`) | `Class("Node")` — scene-tree type not statically known |
+
+---
+
+## Statement Rules
+
+### `VarDecl` (local variable)
+
+Priority order:
+1. `type_hint` present → resolve annotation type (same rules as `ClassVar`).
+2. `initializer` present (no hint) → infer from the initializer expression.
+3. Neither → `Variant`.
+
+The variable name is inserted into the current lexical scope in `TypeEnv`.
+
+### `For` loop
+
+The loop variable's type depends on the iterable's `InferredType`:
+
+| Iterable type | Loop variable type |
+|---|---|
+| `TypedArray(T)` | `T` |
+| `UntypedArray` | `Variant` |
+| `Dictionary` | `Variant` (iterates over keys) |
+| `GdString` | `GdString` (iterates over characters) |
+| Result of a `range(…)` call | `Int` |
+| Other / unknown | `Variant` |
+
+The loop variable name is inserted into the body's scope in `TypeEnv`.
+
+### `Assign` / `AugAssign`
+
+- Both the LHS target and the RHS value expressions are fully inferred.
+- No hard type-mismatch error is emitted — GDScript is dynamic and allows assignment of any type to any variable.
+
+### `Return`
+
+- The return value expression is inferred.
+- If the inferred type matches the function's declared return type → no diagnostic.
+- If they differ → no hard error; GDScript allows returning mismatched types dynamically.
+
+### `Match`
+
+- `MatchStmt.value` expression is inferred.
+- `Binding` pattern: the bound name is added to the arm's body scope; its `inferred_type` is set to the matched value's type.
+- `Literal` pattern: the literal expression is inferred normally.
+- `Wildcard`, `Rest`, `EnumVariant`, `Array`, `Alternative`: no new names introduced (except nested `Binding` patterns).
+
+---
+
 ## Example Usage in Tests
 
 ```rust

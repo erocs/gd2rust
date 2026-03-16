@@ -491,6 +491,31 @@ mod func_tests {
     }
 
     #[test]
+    fn test_func_param_typed_default_int() {
+        // func f(x: int = 5) — typed parameter with default int literal
+        let f = first_func("func f(x: int = 5):\n    pass\n");
+        let default_val = f.params[0].default_value.as_ref().expect("default_value should be Some");
+        assert!(matches!(default_val.kind, ExprKind::IntLit(5)));
+    }
+
+    #[test]
+    fn test_func_param_inferred_default_string() {
+        // func f(y := "hello") — walrus-style inferred parameter with default
+        let f = first_func("func f(y := \"hello\"):\n    pass\n");
+        let default_val = f.params[0].default_value.as_ref().expect("default_value should be Some");
+        assert!(matches!(default_val.kind, ExprKind::StringLit(ref s) if s == "hello"));
+    }
+
+    #[test]
+    fn test_func_mixed_typed_and_inferred_defaults() {
+        // func f(x: int = 5, y := "hello") — both forms in one signature
+        let f = first_func("func f(x: int = 5, y := \"hello\"):\n    pass\n");
+        assert_eq!(f.params.len(), 2);
+        assert!(f.params[0].default_value.is_some(), "x should have a default");
+        assert!(f.params[1].default_value.is_some(), "y should have a default");
+    }
+
+    #[test]
     fn test_func_return_type_void() {
         let f = first_func("func reset() -> void:\n    pass\n");
         assert!(matches!(
@@ -530,6 +555,19 @@ mod func_tests {
     fn test_func_is_coroutine_false_without_await() {
         let f = first_func("func foo():\n    pass\n");
         assert!(!f.is_coroutine);
+    }
+
+    #[test]
+    fn test_func_is_coroutine_false_when_await_only_in_nested_lambda() {
+        // await inside a nested lambda must NOT set is_coroutine on the outer func.
+        // Each Func node tracks only awaits in its own body.
+        let f = first_func(
+            "func outer():\n    var fn := func():\n        await some_signal\n    fn.call()\n",
+        );
+        assert!(
+            !f.is_coroutine,
+            "outer func should NOT be marked coroutine — await belongs to the nested lambda",
+        );
     }
 
     #[test]
@@ -830,6 +868,31 @@ mod type_expr_tests {
         let hint = f.params[0].type_hint.as_ref().unwrap();
         // span should have the test file
         assert_eq!(hint.span().file, test_file());
+    }
+
+    #[test]
+    fn test_type_expr_nested_parameterized_array_of_array() {
+        // Array[Array[int]] should produce Parameterized("Array", [Parameterized("Array", [Named("int")])])
+        let cv = first_class_var("var grid: Array[Array[int]]\n");
+        let hint = cv.type_hint.as_ref().unwrap();
+        match hint {
+            TypeExpr::Parameterized(outer_name, outer_params) => {
+                assert_eq!(outer_name.value, "Array");
+                assert_eq!(outer_params.len(), 1);
+                match &outer_params[0] {
+                    TypeExpr::Parameterized(inner_name, inner_params) => {
+                        assert_eq!(inner_name.value, "Array");
+                        assert_eq!(inner_params.len(), 1);
+                        assert!(
+                            matches!(&inner_params[0], TypeExpr::Named(ref s) if s.value == "int"),
+                            "innermost type should be Named(int)",
+                        );
+                    }
+                    _ => panic!("expected inner Parameterized type"),
+                }
+            }
+            _ => panic!("expected outer Parameterized type"),
+        }
     }
 }
 
@@ -1304,6 +1367,84 @@ mod stmt_tests {
         }
     }
 
+    // ── Match EnumVariant pattern ─────────────────────────────────────────────
+
+    #[test]
+    fn test_match_enum_variant_pattern_fields() {
+        // State.IDLE — parser must split into enum_name="State" and variant="IDLE"
+        let stmts = body(
+            "func f(x: int):\n    match x:\n        State.IDLE:\n            pass\n",
+        );
+        match &stmts[0].kind {
+            StmtKind::Match(s) => {
+                if let MatchPattern::EnumVariant { enum_name, variant } = &s.arms[0].pattern {
+                    assert_eq!(enum_name.value, "State");
+                    assert_eq!(variant.value, "IDLE");
+                } else {
+                    panic!("expected EnumVariant pattern, got {:?}", s.arms[0].pattern);
+                }
+            }
+            _ => panic!("expected Match"),
+        }
+    }
+
+    #[test]
+    fn test_match_enum_variant_enum_name_span_is_set() {
+        let stmts = body(
+            "func f(x: int):\n    match x:\n        Color.RED:\n            pass\n",
+        );
+        match &stmts[0].kind {
+            StmtKind::Match(s) => {
+                if let MatchPattern::EnumVariant { enum_name, .. } = &s.arms[0].pattern {
+                    assert_eq!(enum_name.span.file, test_file());
+                } else {
+                    panic!("expected EnumVariant");
+                }
+            }
+            _ => panic!("expected Match"),
+        }
+    }
+
+    // ── Match Rest pattern ────────────────────────────────────────────────────
+
+    #[test]
+    fn test_match_array_with_rest_pattern() {
+        // [first, ..] — any array starting with one element
+        let stmts = body(
+            "func f(arr: Array):\n    match arr:\n        [first, ..]:\n            pass\n",
+        );
+        match &stmts[0].kind {
+            StmtKind::Match(s) => {
+                if let MatchPattern::Array(pats) = &s.arms[0].pattern {
+                    assert_eq!(pats.len(), 2);
+                    assert!(matches!(pats[1], MatchPattern::Rest));
+                } else {
+                    panic!("expected Array pattern");
+                }
+            }
+            _ => panic!("expected Match"),
+        }
+    }
+
+    #[test]
+    fn test_match_array_rest_only() {
+        // [..] — matches any array regardless of length
+        let stmts = body(
+            "func f(arr: Array):\n    match arr:\n        [..]:\n            pass\n",
+        );
+        match &stmts[0].kind {
+            StmtKind::Match(s) => {
+                if let MatchPattern::Array(pats) = &s.arms[0].pattern {
+                    assert_eq!(pats.len(), 1);
+                    assert!(matches!(pats[0], MatchPattern::Rest));
+                } else {
+                    panic!("expected Array pattern");
+                }
+            }
+            _ => panic!("expected Match"),
+        }
+    }
+
     // ── ExprStmt ─────────────────────────────────────────────────────────────
 
     #[test]
@@ -1704,6 +1845,46 @@ mod expr_tests {
         }
     }
 
+    #[test]
+    fn test_expr_lambda_is_coroutine_false_without_await() {
+        let e = first_expr("func f():\n    var fn := func(): 42\n");
+        match &e.kind {
+            ExprKind::Lambda { is_coroutine, .. } => assert!(!is_coroutine),
+            _ => panic!("expected Lambda"),
+        }
+    }
+
+    #[test]
+    fn test_expr_lambda_is_coroutine_true_with_await_in_body() {
+        // await inside the lambda — lambda.is_coroutine must be true
+        let e = first_expr(
+            "func outer():\n    var fn := func():\n        await some_signal\n",
+        );
+        match &e.kind {
+            ExprKind::Lambda { is_coroutine, .. } => {
+                assert!(*is_coroutine, "lambda should be marked coroutine");
+            }
+            _ => panic!("expected Lambda"),
+        }
+    }
+
+    #[test]
+    fn test_expr_lambda_block_body_multi_stmt() {
+        // func(x): \n    var y := x * 2\n    return y
+        // body is Vec<Stmt> with 2 elements
+        let e = first_expr(
+            "func f():\n    var fn := func(x: int):\n        var y := x * 2\n        return y\n",
+        );
+        match &e.kind {
+            ExprKind::Lambda { body, .. } => {
+                assert_eq!(body.len(), 2, "lambda body should have 2 statements");
+                assert!(matches!(body[0].kind, StmtKind::VarDecl(_)));
+                assert!(matches!(body[1].kind, StmtKind::Return(_)));
+            }
+            _ => panic!("expected Lambda"),
+        }
+    }
+
     // ── Array and Dict literals ───────────────────────────────────────────────
 
     #[test]
@@ -1787,6 +1968,40 @@ mod expr_tests {
                 assert!(matches!(lhs.kind, ExprKind::BinOp(_, BinOp::Add, _)));
             }
             _ => panic!("expected Mul at top level, got {:?}", e.kind),
+        }
+    }
+
+    #[test]
+    fn test_precedence_pow_is_left_associative() {
+        // Per spec: ** is left-associative, so 2 ** 2 ** 3 == (2 ** 2) ** 3
+        // The top-level node is Pow and its LHS is also Pow.
+        let e = first_expr("func f() -> int:\n    return 2 ** 2 ** 3\n");
+        match &e.kind {
+            ExprKind::BinOp(lhs, BinOp::Pow, _) => {
+                assert!(
+                    matches!(lhs.kind, ExprKind::BinOp(_, BinOp::Pow, _)),
+                    "LHS of ** should itself be **, got {:?}",
+                    lhs.kind,
+                );
+            }
+            _ => panic!("expected Pow at top level, got {:?}", e.kind),
+        }
+    }
+
+    #[test]
+    fn test_precedence_unary_neg_applied_after_pow() {
+        // Per spec: ** has higher precedence than unary -/+/~
+        // so -a ** 2 parses as -(a ** 2), not (-a) ** 2
+        let e = first_expr("func f(a: float) -> float:\n    return -a ** 2\n");
+        match &e.kind {
+            ExprKind::UnaryOp(UnaryOp::Neg, inner) => {
+                assert!(
+                    matches!(inner.kind, ExprKind::BinOp(_, BinOp::Pow, _)),
+                    "inner of unary neg should be Pow, got {:?}",
+                    inner.kind,
+                );
+            }
+            _ => panic!("expected UnaryOp(Neg) at top level, got {:?}", e.kind),
         }
     }
 }
@@ -1945,6 +2160,40 @@ mod error_recovery_tests {
     fn test_error_recovery_empty_func_body_error() {
         // A func with no body at all (no indent, no pass)
         let (_, errs) = parse_recover("func f():\n");
+        assert!(!errs.is_empty());
+    }
+
+    #[test]
+    fn test_error_recovery_unmatched_open_paren_has_errors() {
+        let (_, errs) = parse_recover("func f():\n    var x = (1 + 2\n");
+        assert!(!errs.is_empty());
+    }
+
+    #[test]
+    fn test_error_recovery_unmatched_open_paren_returns_file_with_func() {
+        let (file, _) = parse_recover("func f():\n    var x = (1 + 2\n");
+        assert_eq!(file.items.len(), 1);
+        assert!(file.items[0].as_func().is_some());
+    }
+
+    #[test]
+    fn test_error_recovery_incomplete_if_has_errors() {
+        // if with no condition — syntax error
+        let (_, errs) = parse_recover("func f():\n    if\n");
+        assert!(!errs.is_empty());
+    }
+
+    #[test]
+    fn test_error_recovery_incomplete_while_has_errors() {
+        // while with no condition — syntax error
+        let (_, errs) = parse_recover("func f():\n    while\n");
+        assert!(!errs.is_empty());
+    }
+
+    #[test]
+    fn test_error_recovery_invalid_indentation_in_func_has_errors() {
+        // Dedenting to an intermediate level that doesn't match any outer level
+        let (_, errs) = parse_recover("func f():\n    pass\n  pass\n");
         assert!(!errs.is_empty());
     }
 }

@@ -766,6 +766,35 @@ mod literal_tests {
     }
 
     #[test]
+    fn test_lex_string_escape_carriage_return() {
+        let (toks, errors) = lex(r#""\r""#, test_file());
+        assert!(errors.is_empty());
+        assert_eq!(toks[0].value, Token::StringLit("\r".into()));
+    }
+
+    #[test]
+    fn test_lex_string_escape_backspace() {
+        let (toks, errors) = lex(r#""\b""#, test_file());
+        assert!(errors.is_empty());
+        assert_eq!(toks[0].value, Token::StringLit("\x08".into()));
+    }
+
+    #[test]
+    fn test_lex_string_escape_unicode_codepoint() {
+        // \u{0041} is Unicode code point U+0041 = 'A'
+        let (toks, errors) = lex(r#""\u{0041}""#, test_file());
+        assert!(errors.is_empty());
+        assert_eq!(toks[0].value, Token::StringLit("A".into()));
+    }
+
+    #[test]
+    fn test_lex_string_invalid_escape_produces_error() {
+        // \q is not a valid GDScript escape sequence
+        let (_, errors) = lex(r#""\q""#, test_file());
+        assert!(!errors.is_empty(), "invalid escape sequence \\q should produce a LexError");
+    }
+
+    #[test]
     fn test_lex_string_spec_example() {
         // From the spec example
         let (toks, errors) = lex(r#""hello world""#, test_file());
@@ -1226,6 +1255,22 @@ mod delimiter_tests {
         assert_eq!(toks[0], Token::Dollar);
         assert_eq!(toks[1], Token::Ident("Player".into()));
     }
+
+    #[test]
+    fn test_lex_percent_before_ident_two_tokens() {
+        // Per spec: %health_bar → [Percent, Ident("health_bar")]
+        // The lexer always emits Percent; parser disambiguates modulo vs unique-node by position.
+        let toks = tokens("%health_bar");
+        assert_eq!(toks[0], Token::Percent);
+        assert_eq!(toks[1], Token::Ident("health_bar".into()));
+    }
+
+    #[test]
+    fn test_lex_percent_infix_is_still_percent() {
+        // x % 2 — Percent in infix position is the modulo operator token (same token kind)
+        let toks = tokens("x % 2");
+        assert!(toks.contains(&Token::Percent));
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1427,6 +1472,21 @@ mod indentation_tests {
         // Indenting without a prior block-opening colon is invalid
         let (_, errors) = lex("    pass\n", test_file());
         assert!(!errors.is_empty(), "unexpected indentation should produce an error");
+    }
+
+    #[test]
+    fn test_lex_indent_error_recovery_subsequent_tokens_still_emitted() {
+        // After a bad-indentation LexError, valid tokens on following lines must still appear.
+        let (toks, errors) = lex("    pass\nvar x = 1\n", test_file());
+        assert!(!errors.is_empty(), "bad indent should produce an error");
+        assert!(
+            toks.iter().any(|t| t.value == Token::Var),
+            "Var token should still be emitted after indentation error",
+        );
+        assert!(
+            toks.iter().any(|t| t.value == Token::Ident("x".into())),
+            "Ident(x) should still be emitted after indentation error",
+        );
     }
 
     #[test]

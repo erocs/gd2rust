@@ -125,6 +125,21 @@ impl DiagnosticBag {
 }
 ```
 
+### Ordering guarantees
+
+All three retrieval methods preserve **insertion order**:
+
+- `errors()` — iterates `Error`-level diagnostics in the order they were pushed,
+  skipping `Warning` and `Note` entries.
+- `warnings()` — iterates `Warning`-level diagnostics in the order they were pushed,
+  skipping `Error` and `Note` entries.
+- `into_vec()` — returns all diagnostics (all levels) in the exact order they were
+  pushed via `push` / `extend`.
+
+Interleaving example: if you push `Error A`, `Warning B`, `Error C` in that order,
+then `errors()` yields `[A, C]`, `warnings()` yields `[B]`, and `into_vec()` yields
+`[A, B, C]`.
+
 ---
 
 ## `InferredType`
@@ -252,6 +267,10 @@ impl TypeEnvBuilder {
     pub(crate) fn push_scope(&mut self);
 
     /// Close the innermost scope, discarding its locals.
+    ///
+    /// # Panics
+    /// Panics if called when no scope has been pushed (i.e. the scope stack is empty).
+    /// Every `push_scope` must be matched by exactly one `pop_scope`.
     pub(crate) fn pop_scope(&mut self);
 
     /// Freeze the builder into a read-only TypeEnv for handing off to the backend.
