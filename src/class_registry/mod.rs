@@ -17,7 +17,7 @@
 //!
 //! # Configuration
 //! - [`RegistryConfig`] — controls which DB files and `.gd` source files to load:
-//!   - `builtin_db: Option<PathBuf>` — defaults to the embedded `godot_class_db.json`
+//!   - `builtin_db: Option<PathBuf>` — defaults to the embedded `extension_api.json`
 //!   - `extension_apis: Vec<PathBuf>` — additive plugin supplements
 //!   - `source_files: Vec<PathBuf>` — `.gd` files to shallow-scan for user class declarations
 //!   - `builtin_only()` / `with_sources(files)` convenience constructors

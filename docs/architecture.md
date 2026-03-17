@@ -70,8 +70,8 @@ The pipeline runs in two top-level phases:
 
 ## 0. Class Registry Builder (`class_registry/`)
 
-**Input:** All `.gd` file paths in the project + `godot_class_db.json` + optional
-`extension_api.json` supplements
+**Input:** All `.gd` file paths in the project + `extension_api.json` (primary Godot DB) + optional
+third-party plugin `extension_api.json` supplements
 **Output:** `ClassRegistry` (read-only, shared across all per-file pipeline runs)
 
 This pre-pass runs before any file is lexed. It builds a unified lookup table of every
@@ -81,7 +81,7 @@ class the type inferrer and code generator may encounter.
 
 | Entry | Source | Contents |
 |-------|--------|----------|
-| Built-in Godot classes | `godot_class_db.json` (bundled) | Class name, parent class, all properties (name + type), all methods (params + return type + whether virtual), all signals |
+| Built-in Godot classes | `extension_api.json` (bundled) | Class name, parent class, all properties (name + type), all methods (params + return type + whether virtual), all signals |
 | User-defined classes | Shallow parse of each input `.gd` | `class_name`, `extends` target, all `var` and `func` signatures, inner `class` blocks |
 | Third-party GDExtension classes | User-supplied `extension_api.json` | Same fields as built-in, sourced from plugin's exported API |
 | Inner classes | Shallow parse of each input `.gd` | Registered under `OuterClass.InnerClass` qualified name |
@@ -348,7 +348,7 @@ frontend hands off.
 
 | Source | CLI flag | Notes |
 |--------|----------|-------|
-| Bundled `godot_class_db.json` | (always loaded) | Generated from `godot --dump-extension-api` for Godot 4.6.1; versioned with the tool |
+| Bundled `extension_api.json` | (always loaded) | Generated from `godot --dump-extension-api` for Godot 4.6.1; versioned with the tool |
 | User-supplied DB override | `--godot-api <path>` | Replace the bundled DB; use when targeting a custom Godot build or a different Godot version |
 | Third-party plugin supplement | `--extension-api <path>` | Additive; merged on top of the primary DB; can be specified multiple times |
 | User `.gd` source files | (always scanned) | Shallow-parsed; provides all user-defined class declarations |
@@ -361,7 +361,7 @@ and printed in `gd2rust --version` output so mismatches are detectable.
 
 Two artifacts must stay aligned with the project's Godot version:
 
-1. **`godot_class_db.json`** — regenerate with `godot --dump-extension-api` whenever
+1. **`extension_api.json`** — regenerate with `godot --dump-extension-api` whenever
    upgrading Godot. The current bundled DB targets **Godot 4.6.1**.
 2. **`gdext` version pin in emitted `Cargo.toml`** — `gdext` publishes releases tied to
    specific Godot versions. Use the `gdext` release tested against Godot 4.6.x. Check the

@@ -15,7 +15,7 @@ Where a class entry originated.
 ```rust
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClassSource {
-    /// Godot built-in class from godot_class_db.json.
+    /// Godot built-in class from extension_api.json.
     Builtin,
     /// User-defined class found in a .gd source file.
     UserDefined { file: PathBuf },
@@ -47,6 +47,10 @@ pub struct MethodEntry {
     pub params: Vec<ParamEntry>,
     pub return_type: InferredType,
     pub is_virtual: bool,
+    /// True if this virtual method *must* be overridden by subclasses (abstract).
+    /// Always false for non-virtual methods.
+    /// Sourced from the `is_required` field on virtual methods in extension_api.json.
+    pub is_required: bool,
     pub is_static: bool,
 }
 ```
@@ -90,19 +94,64 @@ pub struct ClassEntry {
     pub properties: Vec<PropertyEntry>,
     pub signals: Vec<SignalEntry>,
     pub source: ClassSource,
+    /// True if this class is a Godot singleton (Input, Engine, OS, etc.).
+    /// Determined by membership in the top-level `singletons[]` array in
+    /// extension_api.json — there is no flag on the class entry itself.
+    pub is_singleton: bool,
 }
 ```
 
 ---
 
-## `RegistryConfig`
+## `extension_api.json` Parsing Rules
+
+These rules govern how raw JSON data is converted into registry entries.
+
+### Singleton detection
+
+The top-level `singletons[]` array in extension_api.json is the **only** indicator
+that a class is a singleton. The class entry itself has no singleton flag. The
+registry builder must collect all singleton names into a `HashSet<String>` before
+processing `classes[]`, then set `ClassEntry::is_singleton = true` for matches.
+
+### Virtual methods
+
+All methods — virtual and non-virtual — are in the same `methods[]` array on each
+class. Detect virtuals by `method.is_virtual == true`. Virtual methods also carry
+`is_required: bool`; non-virtual methods do not have this field (treat as `false`).
+
+### Readonly properties
+
+A property is readonly if its JSON object has **no `setter` key** (the key is absent,
+not an empty string). `is_readonly = prop.get("setter").is_none()`.
+
+### `*Extension` class filtering
+
+Classes whose name ends in `Extension` (e.g. `TextServerExtension`,
+`PhysicsServer3DExtension`) contain virtual methods with raw C pointer argument types
+(`void*`, `int32_t*`, `AudioFrame*`, etc.). GDScript cannot implement these methods.
+These methods must be **skipped entirely** during JSON ingestion — do not include them
+in the class's `methods` list.
+
+### Type string parsing
+
+See `InferredType` in `shared-types.md` for the full mapping table. Summary of
+non-obvious cases:
+
+| JSON type string | Rule |
+|---|---|
+| `"typedarray::NN/NN:Name"` | Strip the `NN/NN:` numeric prefix, then parse `Name` as the element type |
+| `"typeddictionary::K;V"` | Map to `Dictionary` — gdext's `Dictionary` is untyped |
+| `"A,B,..."` / `"A,-B"` | Union hint — take the first non-`-`-prefixed name as `Class(A)`; discard the rest |
+| `"void*"`, `"int32_t*"`, etc. | Raw C pointer — method must be skipped (see Extension filtering above) |
+| `"Object"` | Map to `Variant` — `Object` without qualification is the dynamic base |
 
 Input configuration for the registry builder.
 
 ```rust
 #[derive(Debug)]
 pub struct RegistryConfig {
-    /// Path to the bundled godot_class_db.json.
+    /// Path to the bundled extension_api.json.
     /// Defaults to the version embedded in the binary.
     pub builtin_db: Option<PathBuf>,
 

@@ -34,6 +34,19 @@ pub trait TypeMap: Send + Sync {
     /// Returns Some  → emit `-> <value>` (e.g. C# `void Foo()` returns Some("void"))
     ///
     /// The Code Generator checks this before emitting `->` and skips it on None.
+    ///
+    /// # Implementor contract — the `""` sentinel
+    ///
+    /// The default body calls `map_type(&InferredType::Void)` and interprets the
+    /// result as follows:
+    /// - `""` (empty string) → `None`  (annotation omitted — Rust behaviour)
+    /// - any non-empty string → `Some(string)`  (annotation emitted — C# behaviour)
+    ///
+    /// **Any backend that wants `map_void() → None` MUST map `Void → ""`** in its
+    /// `map_type` implementation.  A backend that maps `Void` to a non-empty
+    /// string (e.g. `"void"` for C#) automatically gets `Some("void")` without
+    /// overriding `map_void`.  A backend whose `Void` string is non-empty yet
+    /// still requires `None` must override `map_void` explicitly.
     fn map_void(&self) -> Option<String> {
         // Default: delegate to map_type and treat "" as None, anything else as Some.
         let s = self.map_type(&InferredType::Void);
@@ -93,6 +106,7 @@ impl TypeMap for RustGdextTypeMap {
 | `Quaternion` | `"Quaternion"` |
 | `Plane` | `"Plane"` |
 | `Aabb` | `"Aabb"` |
+| `Projection` | `"Projection"` |
 | `TypedArray(T)` | `"Array<{map_type(T)}>"` |
 | `UntypedArray` | `"Array<Variant>"` |
 | `Dictionary` | `"Dictionary"` |
@@ -105,13 +119,23 @@ impl TypeMap for RustGdextTypeMap {
 | `PackedVector2Array` | `"PackedVector2Array"` |
 | `PackedVector3Array` | `"PackedVector3Array"` |
 | `PackedColorArray` | `"PackedColorArray"` |
+| `Rid` | `"Rid"` |
 | `Callable` | `"Callable"` |
 | `Signal` | `"Signal"` |
 | `Variant` | `"Variant"` |
+| `Enum { class: None, name }` | `"godot::global::{name}"` |
+| `Enum { class: Some(c), name }` | `"godot::classes::{snake(c)}::{name}"` |
+| `Bitfield { class: None, name }` | `"godot::global::{name}"` |
+| `Bitfield { class: Some(c), name }` | `"godot::classes::{snake(c)}::{name}"` |
 | `Class(name)` | `"Gd<{name}>"` |
 | `Optional(Class(name))` | `"Option<Gd<{name}>>"` |
 | `Optional(T)` | `"Option<{map_type(T)}>"` |
 | `Void` | `""` → `map_void()` returns `None` → return annotation omitted |
+
+> **Enum/Bitfield path convention:** `snake(c)` is the `UpperCamelCase` → `snake_case`
+> conversion of the class name (e.g. `AESContext` → `aes_context`, `PhysicsServer2D` →
+> `physics_server_2d`). This matches the gdext module layout. Global enums and bitfields
+> (no class qualifier) live in `godot::global`.
 
 ---
 

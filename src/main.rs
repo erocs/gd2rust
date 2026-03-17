@@ -17,7 +17,7 @@ struct Args {
     #[arg(short, long, default_value = "my_game")]
     name: String,
 
-    /// Replace the bundled godot_class_db.json with a custom Godot API dump.
+    /// Replace the bundled extension_api.json with a custom Godot API dump.
     #[arg(long, value_name = "PATH")]
     godot_api: Option<PathBuf>,
 

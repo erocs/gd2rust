@@ -63,7 +63,7 @@ Walk each function body:
 
 ### Godot Class DB
 
-The bundled `godot_class_db.json` (generated from `godot --dump-extension-api`) contains
+The bundled `extension_api.json` (generated from `godot --dump-extension-api`) contains
 every built-in class, its properties, methods, and their types. The inferrer loads this
 once at startup and uses it for attribute access and method-call resolution.
 

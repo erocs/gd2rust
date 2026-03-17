@@ -18,9 +18,11 @@
 //! ## Type system
 //! - [`InferredType`] — backend-agnostic resolved type filled onto AST nodes by the
 //!   Type Inferrer. Backends translate this to a concrete type string via `TypeMap`.
-//!   Includes primitives (`Int`, `Float`, `Bool`), math types (`Vector2`, `Color`, …),
+//!   Includes primitives (`Int`, `Float`, `Bool`), math types (`Vector2`, `Color`, `Projection`, …),
 //!   collections (`TypedArray(T)`, `Dictionary`, `PackedByteArray`, …),
-//!   object types (`Class(String)`, `Optional(Box<InferredType>)`), and `Void`/`Variant`.
+//!   object types (`Class(String)`, `Optional(Box<InferredType>)`),
+//!   resource IDs (`Rid`), enum/bitfield types (`Enum { class, name }`, `Bitfield { class, name }`),
+//!   and `Void`/`Variant`.
 //! - [`TypeEnv`] — read-only type environment returned by `infer()` and consumed by
 //!   the Code Generator; exposes `lookup`, `lookup_field`, `lookup_return_type`,
 //!   `lookup_params`

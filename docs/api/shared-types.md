@@ -173,6 +173,7 @@ pub enum InferredType {
     Quaternion,
     Plane,
     Aabb,
+    Projection,     // 4×4 projection matrix; used in camera/render pipeline
 
     // Collections
     TypedArray(Box<InferredType>),  // Array[T]
@@ -189,9 +190,20 @@ pub enum InferredType {
     PackedColorArray,
 
     // Other built-ins
+    Rid,            // Godot resource ID; extremely common in low-level APIs
     Callable,
     Signal,
     Variant,        // fallback / explicit dynamic
+
+    // Enum / bitfield types from extension_api.json
+    //
+    // `class` is None for global enums (e.g. `enum::Error` → `Enum { class: None, name: "Error" }`).
+    // `class` is Some for class-scoped enums (e.g. `enum::AESContext.Mode` →
+    //   `Enum { class: Some("AESContext"), name: "Mode" }`).
+    // Bitfield follows the same structure; the distinction matters for codegen
+    // (bitfields are OR-composable flags, enums are exclusive).
+    Enum    { class: Option<String>, name: String },
+    Bitfield{ class: Option<String>, name: String },
 
     // Object types
     Class(String),              // any Godot or user-defined class
@@ -200,6 +212,32 @@ pub enum InferredType {
     // Function return only
     Void,
 }
+
+// ── JSON parsing decisions (extension_api.json → InferredType) ──────────────
+//
+// These rules apply when the ClassRegistry loader ingests extension_api.json:
+//
+// | JSON type string              | Maps to                                      |
+// |-------------------------------|----------------------------------------------|
+// | `"int"` / `"float"` / `"bool"` | `Int` / `Float` / `Bool`                   |
+// | `"String"`                    | `GdString`                                   |
+// | `"Variant"` / `"Object"`      | `Variant`                                    |
+// | `"void"`                      | `Void`                                       |
+// | `"RID"`                       | `Rid`                                        |
+// | `"Projection"`                | `Projection`                                 |
+// | `"typedarray::ClassName"`     | `TypedArray(Class(ClassName))`               |
+// | `"typedarray::int"` etc.      | `TypedArray(Int)` etc.                       |
+// | `"typedarray::NN/NN:Name"`    | Strip `NN/NN:` prefix, then parse inner type |
+// | `"typeddictionary::K;V"`      | `Dictionary` (gdext Dictionary is untyped)   |
+// | `"enum::Name"`                | `Enum { class: None, name: "Name" }`         |
+// | `"enum::Class.Name"`          | `Enum { class: Some("Class"), name: "Name" }`|
+// | `"bitfield::Name"`            | `Bitfield { class: None, name: "Name" }`     |
+// | `"bitfield::Class.Name"`      | `Bitfield { class: Some("Class"), name: .. }`|
+// | `"A,B"` / `"A,-B"` (union)   | `Class(A)` — first positive name; exclusion  |
+// |                               |   hints (`-B`) are editor metadata, discarded|
+// | `"void*"` / `"int32_t*"` etc. | Filtered out — only on `*Extension` virtuals |
+// |                               |   that GDScript cannot implement; skip method|
+// | Any other known class name    | `Class(name)`                                |
 
 impl InferredType {
     /// True if the type is a Godot object reference (Class or Optional<Class>).
@@ -213,6 +251,9 @@ impl InferredType {
 
     /// Return the class name if this is Class(name) or Optional(Class(name)).
     pub fn class_name(&self) -> Option<&str>;
+
+    /// Return the enum name if this is Enum { .. } or Bitfield { .. }.
+    pub fn enum_name(&self) -> Option<&str>;
 }
 ```
 

@@ -39,7 +39,7 @@ Rust.
 
 ### Deliverables
 - `type_inferrer/` module: declaration scan + body inference for all Phase 1 constructs
-- Godot class DB loader (bundled `godot_class_db.json` generated from Godot 4.6.1)
+- Godot class DB loader (bundled `extension_api.json` generated from Godot 4.6.1)
 - `codegen/` module:
   - `#[derive(GodotClass)]` struct emission
   - `fn init(...)` with default-value assignments
