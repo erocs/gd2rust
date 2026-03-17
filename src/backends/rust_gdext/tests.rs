@@ -1195,4 +1195,74 @@ mod integration {
             "transpile_files filter must produce exactly 1 lib.rs, got {lib_rs_count}",
         );
     }
+
+    fn run_player() -> (tempfile::TempDir, crate::pipeline::PipelineResult) {
+        let dir = tempfile::tempdir().unwrap();
+        let config = PipelineConfig {
+            registry_config: RegistryConfig::with_sources(vec![
+                PathBuf::from("tests/fixtures/player.gd"),
+            ]),
+            transpile_files: vec![],
+            emitter_config: EmitterConfig::for_test(dir.path().to_path_buf(), "game"),
+        };
+        let result = rust_gdext_pipeline().run(config).unwrap();
+        (dir, result)
+    }
+
+    #[test]
+    fn test_player_fixture_struct_fields() {
+        // player.gd declares `var health: int` and `var speed: float` —
+        // both must appear in the emitted lib.rs struct body.
+        let (_dir, result) = run_player();
+        let lib_rs = find_lib_rs(&result, "player");
+        let content = fs::read_to_string(lib_rs).unwrap();
+        assert!(
+            content.contains("health"),
+            "lib.rs must contain field 'health', got:\n{content}"
+        );
+        assert!(
+            content.contains("speed"),
+            "lib.rs must contain field 'speed', got:\n{content}"
+        );
+    }
+
+    #[test]
+    fn test_player_fixture_virtual_method_has_func_attribute() {
+        // player.gd has `func _ready()` — must be emitted with #[func].
+        let (_dir, result) = run_player();
+        let lib_rs = find_lib_rs(&result, "player");
+        let content = fs::read_to_string(lib_rs).unwrap();
+        assert!(
+            content.contains("fn ready(") || content.contains("fn _ready("),
+            "lib.rs must contain a 'ready' function, got:\n{content}"
+        );
+        let fn_pos = content.find("fn ready(")
+            .or_else(|| content.find("fn _ready("))
+            .unwrap();
+        let preceding = &content[fn_pos.saturating_sub(40)..fn_pos];
+        assert!(
+            preceding.contains("#[func]"),
+            "virtual method _ready must be annotated with #[func]; preceding: {preceding:?}"
+        );
+    }
+
+    #[test]
+    fn test_player_fixture_typed_params() {
+        // player.gd has `func take_damage(amount: int)` — typed param must
+        // appear in the emitted Rust function signature.
+        let (_dir, result) = run_player();
+        let lib_rs = find_lib_rs(&result, "player");
+        let content = fs::read_to_string(lib_rs).unwrap();
+        assert!(
+            content.contains("fn take_damage("),
+            "lib.rs must contain 'fn take_damage(', got:\n{content}"
+        );
+        let fn_pos = content.find("fn take_damage(").unwrap();
+        let close_paren = content[fn_pos..].find(')').unwrap() + fn_pos;
+        let sig = &content[fn_pos..close_paren];
+        assert!(
+            sig.contains("amount") || sig.contains("i64") || sig.contains("i32"),
+            "take_damage signature must contain typed 'amount' parameter; sig: {sig:?}"
+        );
+    }
 }

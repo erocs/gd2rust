@@ -1127,4 +1127,89 @@ mod run_construct_fidelity_tests {
             "private helper must not be annotated with #[func]; preceding context: {preceding:?}"
         );
     }
+
+    #[test]
+    fn test_pipeline_struct_has_declared_fields() {
+        // player.gd declares `var health: int` and `var speed: float` —
+        // both must appear as fields in the emitted struct body.
+        let dir = tempfile::tempdir().unwrap();
+        let config = PipelineConfig {
+            registry_config: RegistryConfig::with_sources(vec![
+                PathBuf::from("tests/fixtures/player.gd"),
+            ]),
+            transpile_files: vec![],
+            emitter_config: EmitterConfig::for_test(dir.path().to_path_buf(), "proj"),
+        };
+        rust_gdext_pipeline().run(config).unwrap();
+        let lib = std::fs::read_to_string(
+            dir.path().join("player").join("src").join("lib.rs")
+        ).unwrap();
+        assert!(
+            lib.contains("health"),
+            "emitted lib.rs must contain field 'health', got:\n{lib}"
+        );
+        assert!(
+            lib.contains("speed"),
+            "emitted lib.rs must contain field 'speed', got:\n{lib}"
+        );
+    }
+
+    #[test]
+    fn test_pipeline_virtual_method_has_func_attribute() {
+        // player.gd has `func _ready()` — a virtual lifecycle method that
+        // must be emitted with a #[func] attribute.
+        let dir = tempfile::tempdir().unwrap();
+        let config = PipelineConfig {
+            registry_config: RegistryConfig::with_sources(vec![
+                PathBuf::from("tests/fixtures/player.gd"),
+            ]),
+            transpile_files: vec![],
+            emitter_config: EmitterConfig::for_test(dir.path().to_path_buf(), "proj"),
+        };
+        rust_gdext_pipeline().run(config).unwrap();
+        let lib = std::fs::read_to_string(
+            dir.path().join("player").join("src").join("lib.rs")
+        ).unwrap();
+        assert!(
+            lib.contains("fn ready(") || lib.contains("fn _ready("),
+            "emitted lib.rs must contain a 'ready' function, got:\n{lib}"
+        );
+        let fn_pos = lib.find("fn ready(")
+            .or_else(|| lib.find("fn _ready("))
+            .unwrap();
+        let preceding = &lib[fn_pos.saturating_sub(40)..fn_pos];
+        assert!(
+            preceding.contains("#[func]"),
+            "virtual method _ready must be annotated with #[func]; preceding context: {preceding:?}"
+        );
+    }
+
+    #[test]
+    fn test_pipeline_typed_parameters_emitted() {
+        // player.gd has `func take_damage(amount: int)` — the typed parameter
+        // must appear in the emitted Rust function signature.
+        let dir = tempfile::tempdir().unwrap();
+        let config = PipelineConfig {
+            registry_config: RegistryConfig::with_sources(vec![
+                PathBuf::from("tests/fixtures/player.gd"),
+            ]),
+            transpile_files: vec![],
+            emitter_config: EmitterConfig::for_test(dir.path().to_path_buf(), "proj"),
+        };
+        rust_gdext_pipeline().run(config).unwrap();
+        let lib = std::fs::read_to_string(
+            dir.path().join("player").join("src").join("lib.rs")
+        ).unwrap();
+        assert!(
+            lib.contains("fn take_damage("),
+            "emitted lib.rs must contain 'fn take_damage(', got:\n{lib}"
+        );
+        let fn_pos = lib.find("fn take_damage(").unwrap();
+        let close_paren = lib[fn_pos..].find(')').unwrap() + fn_pos;
+        let sig = &lib[fn_pos..close_paren];
+        assert!(
+            sig.contains("amount") || sig.contains("i64") || sig.contains("i32"),
+            "take_damage signature must contain typed 'amount' parameter; sig: {sig:?}"
+        );
+    }
 }
