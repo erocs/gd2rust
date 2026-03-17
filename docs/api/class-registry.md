@@ -119,6 +119,8 @@ processing `classes[]`, then set `ClassEntry::is_singleton = true` for matches.
 All methods — virtual and non-virtual — are in the same `methods[]` array on each
 class. Detect virtuals by `method.is_virtual == true`. Virtual methods also carry
 `is_required: bool`; non-virtual methods do not have this field (treat as `false`).
+If the JSON incorrectly sets `is_required: true` on a non-virtual method, normalize
+it to `false` — `is_required` is always `false` for non-virtual methods.
 
 ### Readonly properties
 
@@ -130,8 +132,9 @@ not an empty string). `is_readonly = prop.get("setter").is_none()`.
 Classes whose name ends in `Extension` (e.g. `TextServerExtension`,
 `PhysicsServer3DExtension`) contain virtual methods with raw C pointer argument types
 (`void*`, `int32_t*`, `AudioFrame*`, etc.). GDScript cannot implement these methods.
-These methods must be **skipped entirely** during JSON ingestion — do not include them
-in the class's `methods` list.
+These methods (those containing C pointer–typed arguments) must be **skipped entirely**
+during JSON ingestion — do not include the **methods** in the class's `methods` list.
+The class itself must still be registered and queryable via `is_known()` and `get()`.
 
 ### Type string parsing
 
@@ -145,6 +148,10 @@ non-obvious cases:
 | `"A,B,..."` / `"A,-B"` | Union hint — take the first non-`-`-prefixed name as `Class(A)`; discard the rest |
 | `"void*"`, `"int32_t*"`, etc. | Raw C pointer — method must be skipped (see Extension filtering above) |
 | `"Object"` | Map to `Variant` — `Object` without qualification is the dynamic base |
+
+---
+
+## `RegistryConfig`
 
 Input configuration for the registry builder.
 
@@ -240,6 +247,7 @@ impl ClassRegistry {
     /// Return the gdext virtual method trait name for a class.
     /// Derived as "I" + class_name (e.g. "CharacterBody2D" → "ICharacterBody2D").
     /// Returns None if the class is not known.
+    /// A known class with zero virtual methods still returns Some("I" + class_name).
     pub fn virtual_trait_name(&self, class_name: &str) -> Option<String>;
 
     // ── Property resolution ──────────────────────────────────────────────────
@@ -282,7 +290,9 @@ impl ClassRegistry {
 ## Test Helpers (`class_registry::test_utils`)
 
 ```rust
-/// Build a minimal ClassRegistry containing only the named built-in classes.
+/// Build a minimal ClassRegistry containing only the named built-in classes
+/// and all their transitive ancestors from the bundled DB.
+/// For example, `registry_with(&["Node2D"])` also includes `Node` and `Object`.
 /// Useful for unit tests that need e.g. just Node and CharacterBody2D.
 pub fn registry_with(class_names: &[&str]) -> ClassRegistry;
 

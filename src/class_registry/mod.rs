@@ -48,3 +48,6 @@
 //! # Test helpers (`class_registry::test_utils`)
 //! - `registry_with(class_names)` — minimal registry containing only named built-ins
 //! - `class_entry(name, parent, virtual_methods)` — builds a `ClassEntry` for unit tests
+
+#[cfg(test)]
+mod tests;
