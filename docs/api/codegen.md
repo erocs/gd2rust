@@ -126,14 +126,55 @@ pub fn generate(
 
 ---
 
+## Design Notes
+
+### `TypeEnv` role in `generate()`
+
+`TypeEnv` is accepted by `generate()` to maintain a consistent interface with the rest of the
+pipeline. In phase 1, codegen reads all type information it needs directly from the AST's
+`inferred_type` fields (populated by `infer()`). The `type_env` parameter is currently unused
+by the codegen implementation but is kept in the signature for forward compatibility (e.g. future
+phases may use it for local variable scoping or overload resolution).
+
+### `class_name` fallback when `class_name` declaration is absent
+
+A GDScript file may `extends` a base class without declaring a `class_name`. In this case
+`GeneratedSource.class_name` is set to an empty string (`""`). The caller is responsible for
+deriving a meaningful name (e.g. from the source file stem) before writing to disk.
+
+### `static func` emission
+
+A `static func` in GDScript maps to an associated function (no `self` parameter) in the Rust
+impl block. It receives the same `#[func]` attribute as non-virtual instance methods. Example:
+
+```gdscript
+static func create() -> Node:
+    return Node.new()
+```
+
+Emits:
+
+```rust
+#[func]
+pub fn create() -> Gd<Node> { ... }
+```
+
+### `crate_deps` scope
+
+`crate_deps` is populated from **field types only** (i.e. `var` declarations at class scope).
+Method parameter types and return types are not currently scanned. This is a phase 1 limitation
+and may be relaxed in a later phase. The spec will be updated when that changes.
+
+---
+
 ## Example Usage in Tests
 
 ```rust
 fn full_pipeline(source: &str) -> GeneratedSource {
     let registry = ClassRegistry::build(RegistryConfig::builtin_only()).unwrap();
     let (tokens, _) = lex(source, PathBuf::from("test.gd"));
-    let (ast, _) = parse(&tokens);
-    let infer_result = infer(ast, &registry);
+    let (file, _) = parse(&tokens);
+    let infer_result = infer(file, &registry);
     assert!(!infer_result.diagnostics.iter().any(|d| d.is_error()));
     let (src, errors) = generate(
         &infer_result.file,
@@ -144,6 +185,13 @@ fn full_pipeline(source: &str) -> GeneratedSource {
     );
     assert!(!errors.iter().any(|e| e.is_fatal()), "fatal codegen errors: {:?}", errors);
     src
+}
+
+/// Parse without running the type inferrer — all inferred_type slots remain None.
+fn parse_only(source: &str) -> ast::File {
+    let (tokens, _) = lex(source, PathBuf::from("test.gd"));
+    let (file, _) = parse(&tokens);
+    file
 }
 
 #[test]
@@ -241,10 +289,11 @@ fn test_codegen_imports_deduplicated() {
 #[test]
 fn test_codegen_fatal_error_on_unannotated_node() {
     // Manually construct an AST with missing inferred_type (don't run infer())
-    let file = parse_str("var x: int\n");
+    let file = parse_only("extends Node\nvar x: int\n");
+    let type_env = TypeEnvBuilder::new().build();
     let (_, errors) = generate(
         &file,
-        &TypeEnv::new(),
+        &type_env,
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &HashSet::new(),
@@ -309,14 +358,7 @@ fn test_codegen_crate_deps_empty_for_builtin_types_only() {
     assert!(src.crate_deps.is_empty());
 }
 
-#[test]
-fn test_codegen_unsupported_construct_emits_todo_comment() {
-    // This test verifies the graceful degradation path.
-    // The exact trigger depends on which constructs are unimplemented in the
-    // current phase — this is a placeholder for phase-specific tests.
-    // When a construct is unsupported, the output must contain a TODO comment.
-    // Example: if lambda is unsupported in phase 1:
-    // let src = full_pipeline("extends Node\nvar f = func(): pass\n");
-    // assert!(src.source.contains("// TODO"));
-}
+// Note: a test for UnsupportedConstruct emitting a `// TODO` comment is
+// phase-specific — it lives in tests.rs and is marked #[ignore] until
+// a concrete unsupported construct is identified for the current phase.
 ```

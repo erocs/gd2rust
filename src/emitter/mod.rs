@@ -55,3 +55,6 @@
 //! - Format failure produces `EmitError::FormatFailed` but does not delete written files
 //! - Duplicate `class_name` values → `EmitError::DuplicateClassName`
 //! - On error, files already written are NOT rolled back (partial write is possible)
+
+#[cfg(test)]
+mod tests;

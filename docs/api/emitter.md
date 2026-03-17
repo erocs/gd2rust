@@ -120,10 +120,12 @@ impl EmitError {
 /// `godot_version` — Godot version string written into the .gdextension manifest.
 ///                   Must be derived from `ClassRegistry::godot_version()` to ensure
 ///                   the manifest matches the API the code was generated against.
-///                   e.g. "4.6.1"
+///                   e.g. "4.6.1". Truncated to `major.minor` in the manifest
+///                   (e.g. `"4.6.1"` → `"4.6"`).
 ///
 /// Creates `config.output_dir` if it does not exist.
-/// Returns Err if any file write fails or if class names collide.
+/// Returns Err if any file write fails, if class names collide, or if formatting fails.
+/// A formatting failure does not delete already-written files.
 /// On error, files already written are NOT rolled back.
 pub fn emit(
     sources: Vec<GeneratedSource>,
@@ -138,21 +140,34 @@ pub fn emit(
 {output_dir}/
 ├── Cargo.toml                          # workspace root
 ├── {project_name}.gdextension
-└── {class_name}/                       # one crate per class
+└── {class_name}/                       # one crate per class (lowercased)
     ├── Cargo.toml
     └── src/
         └── lib.rs                      # GeneratedSource.into_full_source()
 ```
+
+> **Note:** Class directory names, crate names, and package names are derived from
+> `class_name.to_lowercase()`. For example, `"MyBoss"` is emitted to `myboss/`.
 
 ### Contract
 
 - `output_dir` is created if it does not exist
 - If a file already exists at an output path it is overwritten
 - If `config.format` is true, the formatter is run after all files are written;
-  a format failure produces `EmitError::FormatFailed` but does not delete output
+  a format failure produces `EmitError::FormatFailed` (an `Err` return) but does not
+  delete already-written output
 - `GeneratedSource` values with duplicate `class_name` produce `EmitError::DuplicateClassName`
 - The `.gdextension` manifest includes one entry per `Platform` in `config.platforms`;
   if `config.platforms` is empty, `Platform::native_defaults` is used
+- The `godot_version` string is truncated to `major.minor` before being written to the
+  `.gdextension` manifest (e.g. `"4.6.1"` → `"4.6"`)
+- `crate_deps` entries that name a class absent from `sources` are written as path
+  dependencies without validation — the resulting workspace will not compile until that
+  crate is provided separately. No error is produced.
+- `GeneratedSource` values with an empty `class_name` have undefined behavior; callers
+  must ensure `class_name` is non-empty before calling `emit()`. Passing an empty
+  `class_name` may produce garbage output paths or `EmitError::WriteFile`.
+- Paths in `EmitOutput::written_files` are relative to `project_dir`
 
 ---
 

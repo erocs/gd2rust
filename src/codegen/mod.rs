@@ -46,3 +46,6 @@
 //! - Return type annotations are omitted when `type_map.map_void()` returns `None`
 //! - `crate_deps` contains only class names present in `transpile_names`
 //! - Output source is not yet formatted — caller pipes through `rustfmt` / formatter
+
+#[cfg(test)]
+mod tests;

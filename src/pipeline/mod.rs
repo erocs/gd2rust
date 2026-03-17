@@ -48,3 +48,6 @@
 //! ```text
 //! pub fn rust_gdext_pipeline() -> Pipeline
 //! ```
+
+#[cfg(test)]
+mod tests;
