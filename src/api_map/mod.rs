@@ -67,3 +67,52 @@
 //! | `Input.is_action_pressed(a)` | `Input::singleton().is_action_pressed({a}.into())` |
 //! | `Input.get_axis(neg, pos)`   | `Input::singleton().get_axis({neg}.into(), {pos}.into())` |
 //! | `Input.get_vector(…)`        | `Input::singleton().get_vector(…)`                 |
+
+use crate::shared::InferredType;
+
+/// The result of a successful GDScript built-in call translation.
+///
+/// Contains the complete target-language call expression and any import
+/// statements the Code Generator must hoist to the top of the output file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MappedCall {
+    /// The complete target-language call expression, ready to embed in source.
+    pub expression: String,
+    /// Any `use` / `using` statements the expression requires.
+    /// The Code Generator deduplicates and emits these at the top of the file.
+    pub required_imports: Vec<String>,
+}
+
+impl MappedCall {
+    /// Create a `MappedCall` with no required imports.
+    pub fn new(expression: impl Into<String>) -> Self {
+        Self { expression: expression.into(), required_imports: Vec::new() }
+    }
+
+    /// Create a `MappedCall` with a single required import.
+    pub fn with_import(expression: impl Into<String>, import: impl Into<String>) -> Self {
+        Self { expression: expression.into(), required_imports: vec![import.into()] }
+    }
+}
+
+/// Translates GDScript built-in function and method calls into
+/// target-language equivalents.
+///
+/// Implement this trait once per backend and inject it into the Code Generator.
+/// The Code Generator delegates every call expression to `ApiMap` first;
+/// `None` means emit a regular call unchanged.
+pub trait ApiMap: Send + Sync {
+    /// Attempt to translate a free (non-method) GDScript function call.
+    fn map_free_call(&self, name: &str, arg_types: &[InferredType]) -> Option<MappedCall>;
+
+    /// Attempt to translate a method call on a typed receiver.
+    fn map_method_call(
+        &self,
+        receiver_type: &InferredType,
+        method: &str,
+        arg_types: &[InferredType],
+    ) -> Option<MappedCall>;
+}
+
+#[cfg(test)]
+mod tests;

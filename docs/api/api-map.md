@@ -94,6 +94,7 @@ impl ApiMap for RustGdextApiMap { ... }
 
 | GDScript call | Mapped expression | Import required |
 |---------------|------------------|-----------------|
+| `print()` | `godot_print!("")` | — |
 | `print(x)` | `godot_print!("{}", {x})` | — |
 | `print(x, y, ...)` | `godot_print!("{} {}", {x}, {y}, ...)` | — |
 | `printerr(x)` | `godot_error!("{}", {x})` | — |
@@ -111,8 +112,7 @@ impl ApiMap for RustGdextApiMap { ... }
 | `ceil(x)` | `{x}.ceil()` | — |
 | `round(x)` | `{x}.round()` | — |
 | `sqrt(x)` | `{x}.sqrt()` | — |
-| `pow(x, y)` (float) | `{x}.powf({y})` | — |
-| `pow(x, y)` (int) | `{x}.pow({y} as u32)` | — |
+| `pow(x, y)` (any types) | `({x} as f64).powf({y} as f64)` | — |
 | `sin(x)` | `{x}.sin()` | — |
 | `cos(x)` | `{x}.cos()` | — |
 | `tan(x)` | `{x}.tan()` | — |
@@ -140,6 +140,8 @@ impl ApiMap for RustGdextApiMap { ... }
 
 These fire when `receiver_type` is the class type of `self` (i.e. a subclass of `Node`).
 
+> **Dispatch note:** Node self-methods fire for any `Class(x)` receiver that is not a recognized singleton name. If the receiver *is* a recognized singleton (e.g. `Class("Input")`) but the method is not a known singleton method, dispatch falls through to the node self-method table. Example: `Class("Input").queue_free()` → `Some("self.base_mut().queue_free()")`.
+
 | GDScript method | Mapped expression |
 |-----------------|------------------|
 | `get_node("Path")` | `self.base().get_node_as::<Node>("Path")` |
@@ -151,7 +153,7 @@ These fire when `receiver_type` is the class type of `self` (i.e. a subclass of 
 | `get_parent()` | `self.base().get_parent()` |
 | `get_tree()` | `self.base().get_tree()` |
 | `get_viewport()` | `self.base().get_viewport()` |
-| `emit_signal(name, ...)` | `self.base_mut().emit_signal({name}.into(), &[...])` |
+| `emit_signal(name, ...)` | `self.base_mut().emit_signal({name}.into(), &[arg1.to_variant(), ...])` |
 
 ### `map_method_call` — singleton mappings
 
