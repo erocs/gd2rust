@@ -26,6 +26,12 @@
 //! - [`RegistryError`] — `UnknownBase | DbLoadFailed | ScanFailed`; returned as
 //!   `Result<ClassRegistry, Vec<RegistryError>>` — unresolvable base classes are fatal
 //!   because an incorrect base type produces uncompilable Rust
+//!   - `into_diagnostic() -> Diagnostic` — converts to a `Diagnostic` for pipeline
+//!     error reporting:
+//!     - `UnknownBase { class_name, base_name, .. }` → `Error` level; message contains
+//!       both `class_name` and `base_name`
+//!     - `DbLoadFailed { path, reason }` → `Error` level; message contains `path`
+//!     - `ScanFailed { file, reason }` → `Error` level; message contains `file`
 //!
 //! # ClassRegistry API
 //! ## Lookup
@@ -51,3 +57,6 @@
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub mod test_utils;

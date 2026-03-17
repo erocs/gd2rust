@@ -24,7 +24,7 @@
 //!   resource IDs (`Rid`), enum/bitfield types (`Enum { class, name }`, `Bitfield { class, name }`),
 //!   and `Void`/`Variant`.
 //! - [`TypeEnv`] — read-only type environment returned by `infer()` and consumed by
-//!   the Code Generator; exposes `lookup`, `lookup_field`, `lookup_return_type`,
+//!   the Code Generator; exposes `lookup`, `lookup_field(name)`, `lookup_return_type`,
 //!   `lookup_params`
 //! - `TypeEnvBuilder` — `pub(crate)` builder used exclusively by `type_inferrer`;
 //!   supports `push_scope`/`pop_scope` for lexical scoping; `.build()` freezes into `TypeEnv`

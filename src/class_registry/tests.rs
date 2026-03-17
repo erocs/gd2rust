@@ -391,6 +391,47 @@ mod registry_error {
         };
         assert!(!format!("{:?}", err).is_empty());
     }
+
+    #[test]
+    fn test_unknown_base_into_diagnostic_is_error_level() {
+        let err = RegistryError::UnknownBase {
+            class_name: "Player".into(),
+            base_name: "SomeNonexistentBase".into(),
+            span: None,
+        };
+        let diag = err.into_diagnostic();
+        assert!(diag.is_error(), "UnknownBase diagnostic must be Error level");
+    }
+
+    #[test]
+    fn test_unknown_base_into_diagnostic_message_contains_names() {
+        let err = RegistryError::UnknownBase {
+            class_name: "Player".into(),
+            base_name: "SomeNonexistentBase".into(),
+            span: None,
+        };
+        let diag = err.into_diagnostic();
+        assert!(
+            diag.message.contains("Player") || diag.message.contains("SomeNonexistentBase"),
+            "message should mention the class or base name; got: {}",
+            diag.message,
+        );
+    }
+
+    #[test]
+    fn test_db_load_failed_into_diagnostic_message_contains_path() {
+        let err = RegistryError::DbLoadFailed {
+            path: PathBuf::from("bad_db.json"),
+            reason: "invalid JSON".into(),
+        };
+        let diag = err.into_diagnostic();
+        assert!(diag.is_error(), "DbLoadFailed diagnostic must be Error level");
+        assert!(
+            diag.message.contains("bad_db.json"),
+            "message should contain the path; got: {}",
+            diag.message,
+        );
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

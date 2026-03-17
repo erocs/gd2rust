@@ -25,3 +25,6 @@
 //! }
 //! ```
 //! Re-exported from the `pipeline` module for ergonomic use in tests and the CLI.
+
+#[cfg(test)]
+mod tests;
