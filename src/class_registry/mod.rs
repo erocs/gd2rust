@@ -2,61 +2,194 @@
 //! the type inferrer and code generator may encounter.
 //!
 //! See `docs/api/class-registry.md` for the full API specification.
-//!
-//! Built once before any per-file transpilation via [`ClassRegistry::build`]; then passed
-//! as a read-only reference to the Type Inferrer. Not consumed by the backend — all
-//! frontend-derivable facts are baked onto the typed AST before codegen sees it.
-//!
-//! # Entry types
-//! - [`ClassSource`] — `Builtin | UserDefined { file } | Extension { file }`
-//! - [`ParamEntry`] — `{ name, ty: InferredType }`
-//! - [`MethodEntry`] — `{ name, params, return_type, is_virtual, is_static }`
-//! - [`PropertyEntry`] — `{ name, ty, is_readonly }`
-//! - [`SignalEntry`] — `{ name, params }`
-//! - [`ClassEntry`] — `{ name, parent, methods, properties, signals, source }`
-//!
-//! # Configuration
-//! - [`RegistryConfig`] — controls which DB files and `.gd` source files to load:
-//!   - `builtin_db: Option<PathBuf>` — defaults to the embedded `extension_api.json`
-//!   - `extension_apis: Vec<PathBuf>` — additive plugin supplements
-//!   - `source_files: Vec<PathBuf>` — `.gd` files to shallow-scan for user class declarations
-//!   - `builtin_only()` / `with_sources(files)` convenience constructors
-//!
-//! # Errors
-//! - [`RegistryError`] — `UnknownBase | DbLoadFailed | ScanFailed`; returned as
-//!   `Result<ClassRegistry, Vec<RegistryError>>` — unresolvable base classes are fatal
-//!   because an incorrect base type produces uncompilable Rust
-//!   - `into_diagnostic() -> Diagnostic` — converts to a `Diagnostic` for pipeline
-//!     error reporting:
-//!     - `UnknownBase { class_name, base_name, .. }` → `Error` level; message contains
-//!       both `class_name` and `base_name`
-//!     - `DbLoadFailed { path, reason }` → `Error` level; message contains `path`
-//!     - `ScanFailed { file, reason }` → `Error` level; message contains `file`
-//!
-//! # ClassRegistry API
-//! ## Lookup
-//! - `get(name)` / `is_known(name)`
-//! ## Inheritance
-//! - `inheritance_chain(name)` — full chain from most-derived to `Object`
-//! - `is_subclass_of(candidate, target)`
-//! ## Method resolution
-//! - `resolve_method(class, method)` — walks inheritance chain; most-derived wins
-//! - `is_virtual_method(class, method)`
-//! - `virtual_trait_name(class)` → `Some("I" + class_name)` e.g. `"ICharacterBody2D"`
-//! ## Property / signal resolution
-//! - `resolve_property(class, prop)` / `resolve_signal(class, signal)`
-//! ## Iteration
-//! - `class_names()` / `user_classes()`
-//! ## Metadata
-//! - `godot_version()` — version string from the DB header (e.g. `"4.6.1"`);
-//!   passed by `Pipeline::run()` directly to `emit()` to keep manifest in sync
-//!
-//! # Test helpers (`class_registry::test_utils`)
-//! - `registry_with(class_names)` — minimal registry containing only named built-ins
-//! - `class_entry(name, parent, virtual_methods)` — builds a `ClassEntry` for unit tests
+
+use std::path::PathBuf;
+use crate::shared::{InferredType, Span, Diagnostic};
 
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 pub mod test_utils;
+
+// ── Entry types ───────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ClassSource {
+    Builtin,
+    UserDefined { file: PathBuf },
+    Extension { file: PathBuf },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParamEntry {
+    pub name: String,
+    pub ty: InferredType,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MethodEntry {
+    pub name: String,
+    pub params: Vec<ParamEntry>,
+    pub return_type: InferredType,
+    pub is_virtual: bool,
+    pub is_required: bool,
+    pub is_static: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PropertyEntry {
+    pub name: String,
+    pub ty: InferredType,
+    pub is_readonly: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignalEntry {
+    pub name: String,
+    pub params: Vec<ParamEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClassEntry {
+    pub name: String,
+    pub parent: Option<String>,
+    pub methods: Vec<MethodEntry>,
+    pub properties: Vec<PropertyEntry>,
+    pub signals: Vec<SignalEntry>,
+    pub source: ClassSource,
+    pub is_singleton: bool,
+}
+
+// ── RegistryConfig ────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone)]
+pub struct RegistryConfig {
+    pub builtin_db: Option<PathBuf>,
+    pub extension_apis: Vec<PathBuf>,
+    pub source_files: Vec<PathBuf>,
+}
+
+impl RegistryConfig {
+    pub fn builtin_only() -> Self {
+        RegistryConfig {
+            builtin_db: None,
+            extension_apis: vec![],
+            source_files: vec![],
+        }
+    }
+
+    pub fn with_sources(files: Vec<PathBuf>) -> Self {
+        RegistryConfig {
+            builtin_db: None,
+            extension_apis: vec![],
+            source_files: files,
+        }
+    }
+}
+
+// ── RegistryError ─────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RegistryError {
+    UnknownBase {
+        class_name: String,
+        base_name: String,
+        span: Option<Span>,
+    },
+    DbLoadFailed {
+        path: PathBuf,
+        reason: String,
+    },
+    ScanFailed {
+        file: PathBuf,
+        reason: String,
+    },
+}
+
+impl RegistryError {
+    pub fn into_diagnostic(self) -> Diagnostic {
+        match &self {
+            RegistryError::UnknownBase { class_name, base_name, span } => {
+                let span = span.clone().unwrap_or_else(crate::shared::Span::dummy);
+                Diagnostic::error(
+                    format!("Unknown base class '{}' for '{}'", base_name, class_name),
+                    span,
+                )
+            }
+            RegistryError::DbLoadFailed { path, reason } => {
+                Diagnostic::error(
+                    format!("Failed to load DB '{}': {}", path.display(), reason),
+                    crate::shared::Span::dummy(),
+                )
+            }
+            RegistryError::ScanFailed { file, reason } => {
+                Diagnostic::error(
+                    format!("Failed to scan '{}': {}", file.display(), reason),
+                    crate::shared::Span::dummy(),
+                )
+            }
+        }
+    }
+}
+
+// ── ClassRegistry ─────────────────────────────────────────────────────────────
+
+#[derive(Debug)]
+pub struct ClassRegistry {
+    _private: (),
+}
+
+impl ClassRegistry {
+    pub fn build(_config: RegistryConfig) -> Result<ClassRegistry, Vec<RegistryError>> {
+        todo!("ClassRegistry::build not yet implemented")
+    }
+
+    pub fn get(&self, _name: &str) -> Option<&ClassEntry> {
+        todo!()
+    }
+
+    pub fn is_known(&self, _name: &str) -> bool {
+        todo!()
+    }
+
+    pub fn inheritance_chain(&self, _name: &str) -> Vec<&ClassEntry> {
+        todo!()
+    }
+
+    pub fn is_subclass_of(&self, _candidate: &str, _target: &str) -> bool {
+        todo!()
+    }
+
+    pub fn resolve_method(&self, _class: &str, _method: &str) -> Option<&MethodEntry> {
+        todo!()
+    }
+
+    pub fn is_virtual_method(&self, _class: &str, _method: &str) -> bool {
+        todo!()
+    }
+
+    pub fn virtual_trait_name(&self, _class: &str) -> Option<String> {
+        todo!()
+    }
+
+    pub fn resolve_property(&self, _class: &str, _prop: &str) -> Option<&PropertyEntry> {
+        todo!()
+    }
+
+    pub fn resolve_signal(&self, _class: &str, _signal: &str) -> Option<&SignalEntry> {
+        todo!()
+    }
+
+    pub fn class_names(&self) -> impl Iterator<Item = &str> {
+        std::iter::empty()
+    }
+
+    pub fn user_classes(&self) -> impl Iterator<Item = &ClassEntry> {
+        std::iter::empty()
+    }
+
+    pub fn godot_version(&self) -> &str {
+        todo!()
+    }
+}
