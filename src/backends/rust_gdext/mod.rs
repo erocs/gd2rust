@@ -17,27 +17,278 @@ mod tests;
 pub struct RustGdextTypeMap;
 
 impl TypeMap for RustGdextTypeMap {
-    fn map_type(&self, _ty: &InferredType) -> String {
-        todo!("RustGdextTypeMap::map_type not yet implemented")
+    fn map_type(&self, ty: &InferredType) -> String {
+        match ty {
+            // Primitives
+            InferredType::Int         => "i64".into(),
+            InferredType::Float       => "f64".into(),
+            InferredType::Bool        => "bool".into(),
+            InferredType::GdString    => "GString".into(),
+            InferredType::StringName  => "StringName".into(),
+            InferredType::NodePath    => "NodePath".into(),
+
+            // Math / geometry
+            InferredType::Vector2     => "Vector2".into(),
+            InferredType::Vector2i    => "Vector2i".into(),
+            InferredType::Vector3     => "Vector3".into(),
+            InferredType::Vector3i    => "Vector3i".into(),
+            InferredType::Vector4     => "Vector4".into(),
+            InferredType::Color       => "Color".into(),
+            InferredType::Rect2       => "Rect2".into(),
+            InferredType::Rect2i      => "Rect2i".into(),
+            InferredType::Transform2D => "Transform2D".into(),
+            InferredType::Transform3D => "Transform3D".into(),
+            InferredType::Basis       => "Basis".into(),
+            InferredType::Quaternion  => "Quaternion".into(),
+            InferredType::Plane       => "Plane".into(),
+            InferredType::Aabb        => "Aabb".into(),
+            InferredType::Projection  => "Projection".into(),
+
+            // Collections
+            InferredType::TypedArray(elem)      => format!("Array<{}>", self.map_type(elem)),
+            InferredType::UntypedArray          => "Array<Variant>".into(),
+            InferredType::Dictionary            => "Dictionary".into(),
+            InferredType::PackedByteArray       => "PackedByteArray".into(),
+            InferredType::PackedInt32Array      => "PackedInt32Array".into(),
+            InferredType::PackedInt64Array      => "PackedInt64Array".into(),
+            InferredType::PackedFloat32Array    => "PackedFloat32Array".into(),
+            InferredType::PackedFloat64Array    => "PackedFloat64Array".into(),
+            InferredType::PackedStringArray     => "PackedStringArray".into(),
+            InferredType::PackedVector2Array    => "PackedVector2Array".into(),
+            InferredType::PackedVector3Array    => "PackedVector3Array".into(),
+            InferredType::PackedColorArray      => "PackedColorArray".into(),
+
+            // Misc
+            InferredType::Rid       => "Rid".into(),
+            InferredType::Callable  => "Callable".into(),
+            InferredType::Signal    => "Signal".into(),
+            InferredType::Variant   => "Variant".into(),
+            InferredType::Void      => "".into(),
+
+            // Object types
+            InferredType::Class(name) => format!("Gd<{name}>"),
+            InferredType::Optional(inner) => format!("Option<{}>", self.map_type(inner)),
+
+            // Enum / Bitfield
+            InferredType::Enum { class: None, name } =>
+                format!("godot::global::{name}"),
+            InferredType::Enum { class: Some(class), name } =>
+                format!("godot::classes::{}::{name}", to_snake_case(class)),
+            InferredType::Bitfield { class: None, name } =>
+                format!("godot::global::{name}"),
+            InferredType::Bitfield { class: Some(class), name } =>
+                format!("godot::classes::{}::{name}", to_snake_case(class)),
+        }
     }
+}
+
+/// Convert `UpperCamelCase` (with optional digits) to `snake_case`.
+///
+/// Rules:
+/// - Insert `_` before an uppercase letter that follows a lowercase letter.
+/// - Insert `_` before an uppercase letter that is itself followed by a
+///   lowercase letter when the preceding character is also uppercase (handles
+///   acronym-boundary: `AESContext` → `aes_context`).
+/// - Insert `_` before a digit that follows any alphabetic character.
+/// - Digit → uppercase boundary does NOT insert `_` (so `2D` stays `2d`).
+fn to_snake_case(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len() + 4);
+    for (i, &c) in chars.iter().enumerate() {
+        let prev = if i > 0 { Some(chars[i - 1]) } else { None };
+        let next = chars.get(i + 1).copied();
+        if c.is_uppercase() {
+            let boundary = match prev {
+                Some(p) if p.is_lowercase() => true,
+                Some(p) if p.is_uppercase() => next.map_or(false, |n| n.is_lowercase()),
+                _ => false,
+            };
+            if boundary { out.push('_'); }
+            out.extend(c.to_lowercase());
+        } else if c.is_ascii_digit() {
+            if prev.map_or(false, |p| p.is_alphabetic()) {
+                out.push('_');
+            }
+            out.push(c);
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 // ── RustGdextApiMap ───────────────────────────────────────────────────────────
 
 pub struct RustGdextApiMap;
 
+/// Format a variadic `godot_print!` / `godot_error!` / `godot_warn!` call.
+fn fmt_macro(macro_name: &str, args: &[InferredType]) -> String {
+    if args.is_empty() {
+        return format!("{macro_name}(\"\")");
+    }
+    let fmt_str = std::iter::repeat("{}").take(args.len()).collect::<Vec<_>>().join(" ");
+    let arg_list: Vec<String> = (0..args.len()).map(|i| format!("{{{i}}}")).collect();
+    format!("{macro_name}(\"{fmt_str}\", {})", arg_list.join(", "))
+}
+
+/// Build an `Input::singleton().method(args.into(), ...)` expression.
+fn input_singleton_call(method: &str, arg_types: &[InferredType]) -> MappedCall {
+    let args: Vec<String> = (0..arg_types.len()).map(|i| format!("{{{i}}}.into()")).collect();
+    MappedCall::new(format!("Input::singleton().{method}({})", args.join(", ")))
+}
+
+/// Known Input singleton method names.
+const INPUT_SINGLETON_METHODS: &[&str] = &[
+    "is_action_pressed",
+    "is_action_just_pressed",
+    "is_action_just_released",
+    "is_action_released",
+    "get_action_strength",
+    "get_axis",
+    "get_vector",
+    "is_anything_pressed",
+];
+
+/// Known Node self-methods dispatched through `self.base()` / `self.base_mut()`.
+fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "get_node" =>
+            MappedCall::new("self.base().get_node_as::<Node>({0})"),
+        "get_node_or_null" =>
+            MappedCall::new("self.base().try_get_node_as::<Node>({0})"),
+        "has_node" =>
+            MappedCall::new("self.base().has_node({0}.into())"),
+        "add_child" =>
+            MappedCall::new("self.base_mut().add_child({0})"),
+        "remove_child" =>
+            MappedCall::new("self.base_mut().remove_child({0})"),
+        "queue_free" =>
+            MappedCall::new("self.base_mut().queue_free()"),
+        "get_parent" =>
+            MappedCall::new("self.base().get_parent()"),
+        "get_tree" =>
+            MappedCall::new("self.base().get_tree()"),
+        "get_viewport" =>
+            MappedCall::new("self.base().get_viewport()"),
+        "emit_signal" => {
+            // arg 0: signal name → .into()
+            // args 1..N: data → .to_variant()
+            let data_args: Vec<String> = (1..arg_types.len())
+                .map(|i| format!("{{{i}}}.to_variant()"))
+                .collect();
+            let payload = if data_args.is_empty() {
+                "&[]".to_string()
+            } else {
+                format!("&[{}]", data_args.join(", "))
+            };
+            MappedCall::new(format!("self.base_mut().emit_signal({{0}}.into(), {payload})"))
+        }
+        _ => return None,
+    };
+    Some(mc)
+}
+
 impl ApiMap for RustGdextApiMap {
-    fn map_free_call(&self, _name: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-        todo!("RustGdextApiMap::map_free_call not yet implemented")
+    fn map_free_call(&self, name: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
+        let mc = match name {
+            // ── print family ──────────────────────────────────────────────────
+            "print"        => MappedCall::new(fmt_macro("godot_print!", arg_types)),
+            "printerr"     => MappedCall::new(fmt_macro("godot_error!", arg_types)),
+            "push_error"   => MappedCall::new(fmt_macro("godot_error!", arg_types)),
+            "push_warning" => MappedCall::new(fmt_macro("godot_warn!", arg_types)),
+
+            // ── len ───────────────────────────────────────────────────────────
+            "len" => MappedCall::new("{0}.len()"),
+
+            // ── range ─────────────────────────────────────────────────────────
+            "range" => match arg_types.len() {
+                1 => MappedCall::new("0..{0}"),
+                2 => MappedCall::new("{0}..{1}"),
+                _ => MappedCall::new("({0}..{1}).step_by({2})"),
+            },
+
+            // ── scalar math ───────────────────────────────────────────────────
+            "abs"   => MappedCall::new("{0}.abs()"),
+            "min"   => MappedCall::new("{0}.min({1})"),
+            "max"   => MappedCall::new("{0}.max({1})"),
+            "clamp" => MappedCall::new("{0}.clamp({1}, {2})"),
+            "floor" => MappedCall::new("{0}.floor()"),
+            "ceil"  => MappedCall::new("{0}.ceil()"),
+            "round" => MappedCall::new("{0}.round()"),
+            "sqrt"  => MappedCall::new("{0}.sqrt()"),
+
+            // pow — always .powf(), cast int args to f64
+            "pow" => {
+                let base_is_int  = matches!(arg_types.get(0), Some(InferredType::Int));
+                let exp_is_int   = matches!(arg_types.get(1), Some(InferredType::Int));
+                let base = if base_is_int { "({0} as f64)" } else { "{0}" };
+                let exp  = if exp_is_int  { "{1} as f64"  } else { "{1}" };
+                MappedCall::new(format!("{base}.powf({exp})"))
+            }
+
+            // ── trig ──────────────────────────────────────────────────────────
+            "sin"   => MappedCall::new("{0}.sin()"),
+            "cos"   => MappedCall::new("{0}.cos()"),
+            "tan"   => MappedCall::new("{0}.tan()"),
+            "atan2" => MappedCall::new("{0}.atan2({1})"),
+
+            // ── angle / misc math ─────────────────────────────────────────────
+            "deg_to_rad" => MappedCall::new("{0}.to_radians()"),
+            "rad_to_deg" => MappedCall::new("{0}.to_degrees()"),
+            "sign"       => MappedCall::new("{0}.signum()"),
+            "is_nan"     => MappedCall::new("{0}.is_nan()"),
+            "lerp"       => MappedCall::new("{0} + ({1} - {0}) * {2}"),
+            "snapped"    => MappedCall::new("({0} / {1}).round() * {1}"),
+            "wrapi"      => MappedCall::new("({0} - {1}).rem_euclid({2} - {1}) + {1}"),
+            "wrapf"      => MappedCall::new("({0} - {1}).rem_euclid({2} - {1}) + {1}"),
+
+            // ── type conversion ───────────────────────────────────────────────
+            "str"              => MappedCall::new("{0}.to_string()"),
+            "int"              => MappedCall::new("{0} as i64"),
+            "float"            => MappedCall::new("{0} as f64"),
+            "typeof"           => MappedCall::new("{0}.get_type()"),
+            "is_instance_valid" => MappedCall::new("{0}.is_instance_valid()"),
+
+            // ── random ────────────────────────────────────────────────────────
+            "randi" => MappedCall::with_import("rand::random::<i64>()", "use rand;"),
+            "randf" => MappedCall::with_import("rand::random::<f64>()", "use rand;"),
+            "randi_range" =>
+                MappedCall::with_import(
+                    "rand::thread_rng().gen_range({0}..={1})",
+                    "use rand::Rng;",
+                ),
+            "randf_range" =>
+                MappedCall::with_import(
+                    "rand::thread_rng().gen_range({0}..={1})",
+                    "use rand::Rng;",
+                ),
+            "seed" =>
+                MappedCall::new("/* seed: not directly supported in rand */"),
+
+            _ => return None,
+        };
+        Some(mc)
     }
 
     fn map_method_call(
         &self,
-        _receiver_type: &InferredType,
-        _method: &str,
-        _arg_types: &[InferredType],
+        receiver_type: &InferredType,
+        method: &str,
+        arg_types: &[InferredType],
     ) -> Option<MappedCall> {
-        todo!("RustGdextApiMap::map_method_call not yet implemented")
+        // Input singleton methods
+        if let InferredType::Class(class) = receiver_type {
+            if class == "Input" && INPUT_SINGLETON_METHODS.contains(&method) {
+                return Some(input_singleton_call(method, arg_types));
+            }
+        }
+
+        // Node self-methods (any Class receiver)
+        if matches!(receiver_type, InferredType::Class(_)) {
+            return map_node_self_method(method, arg_types);
+        }
+
+        None
     }
 }
 
