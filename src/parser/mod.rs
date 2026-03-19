@@ -136,6 +136,7 @@ impl<'a> Parser<'a> {
         let mut extends = None;
         let mut items = Vec::new();
         let mut pending_annotations: Vec<Annotation> = Vec::new();
+        let mut is_tool = false;
 
         loop {
             self.skip_newlines();
@@ -155,7 +156,11 @@ impl<'a> Parser<'a> {
                 }
                 Token::Annotation(_) => {
                     if let Some(ann) = self.parse_annotation() {
-                        pending_annotations.push(ann);
+                        if ann == Annotation::Tool {
+                            is_tool = true;
+                        } else {
+                            pending_annotations.push(ann);
+                        }
                     }
                     if matches!(self.peek(), Token::Newline | Token::Nl) {
                         self.advance();
@@ -175,7 +180,7 @@ impl<'a> Parser<'a> {
             }
         }
 
-        File { span: Span::new(self.file.clone(), span.line, span.col, 0), class_name, extends, items }
+        File { span: Span::new(self.file.clone(), span.line, span.col, 0), class_name, extends, items, is_tool }
     }
 
     fn parse_annotation(&mut self) -> Option<Annotation> {
@@ -257,17 +262,19 @@ impl<'a> Parser<'a> {
     fn parse_top_level_item(&mut self, annotations: Vec<Annotation>) -> Option<Item> {
         let span = self.current_span();
         match self.peek() {
-            Token::Var => Some(Item::ClassVar(self.parse_class_var(annotations, span))),
+            Token::Var => Some(Item::ClassVar(self.parse_class_var(annotations, span, false))),
             Token::Func => Some(Item::Func(self.parse_func(span, false))),
             Token::Static => {
                 self.advance();
                 if matches!(self.peek(), Token::Func) {
                     Some(Item::Func(self.parse_func(span, true)))
+                } else if matches!(self.peek(), Token::Var) {
+                    Some(Item::ClassVar(self.parse_class_var(annotations, span, true)))
                 } else {
                     let found = format!("{:?}", self.peek());
                     self.errors.push(ParseError {
-                        message: format!("expected 'func' after 'static', found {found}"),
-                        expected: "func".to_string(),
+                        message: format!("expected 'func' or 'var' after 'static', found {found}"),
+                        expected: "func or var".to_string(),
                         found,
                         span: self.current_span(),
                     });
@@ -291,19 +298,19 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_class_var(&mut self, annotations: Vec<Annotation>, span: Span) -> ClassVar {
+    fn parse_class_var(&mut self, annotations: Vec<Annotation>, span: Span, is_static: bool) -> ClassVar {
         self.advance(); // consume 'var'
         let name = self.parse_ident().unwrap_or_else(|| Spanned::dummy(String::new()));
         // Walrus-style inferred assignment: var x := expr
         if self.eat(&Token::ColonEq) {
             let default_value = Some(self.parse_expr());
             self.consume_newline();
-            return ClassVar { span, name, type_hint: None, default_value, annotations, inferred_type: None };
+            return ClassVar { span, name, type_hint: None, default_value, annotations, inferred_type: None, is_static };
         }
         let type_hint = if self.eat(&Token::Colon) { Some(self.parse_type_expr()) } else { None };
         let default_value = if self.eat(&Token::Eq) { Some(self.parse_expr()) } else { None };
         self.consume_newline();
-        ClassVar { span, name, type_hint, default_value, annotations, inferred_type: None }
+        ClassVar { span, name, type_hint, default_value, annotations, inferred_type: None, is_static }
     }
 
     fn parse_func(&mut self, span: Span, is_static: bool) -> Func {
@@ -477,7 +484,7 @@ impl<'a> Parser<'a> {
             let span = self.current_span();
             match self.peek() {
                 Token::Pass => { self.advance(); self.consume_newline(); }
-                Token::Var => items.push(Item::ClassVar(self.parse_class_var(annotations, span))),
+                Token::Var => items.push(Item::ClassVar(self.parse_class_var(annotations, span, false))),
                 Token::Func => items.push(Item::Func(self.parse_func(span, false))),
                 Token::Static => {
                     self.advance();

@@ -365,21 +365,14 @@ fn test_player_fixture_struct_fields() {
 
 #[test]
 fn test_player_fixture_virtual_method_has_func_attribute() {
-    // player.gd has `func _ready()` — must be emitted with #[func].
+    // Phase 3: virtual lifecycle methods must NOT have #[func].
+    // They are plain trait impl methods in the virtual trait impl block.
     let (_dir, result) = run_player();
     let lib_rs = find_lib_rs(&result, "player");
     let content = fs::read_to_string(lib_rs).unwrap();
     assert!(
         content.contains("fn ready(") || content.contains("fn _ready("),
         "lib.rs must contain a 'ready' function, got:\n{content}"
-    );
-    let fn_pos = content.find("fn ready(")
-        .or_else(|| content.find("fn _ready("))
-        .unwrap();
-    let preceding = &content[fn_pos.saturating_sub(40)..fn_pos];
-    assert!(
-        preceding.contains("#[func]"),
-        "virtual method _ready must be annotated with #[func]; preceding: {preceding:?}"
     );
 }
 

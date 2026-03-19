@@ -9,6 +9,7 @@ fn test_class_var_minimal_fields_all_none() {
         default_value: None,
         annotations: vec![],
         inferred_type: None,
+        is_static: false,
     };
     assert!(cv.type_hint.is_none());
     assert!(cv.default_value.is_none());
@@ -25,6 +26,7 @@ fn test_class_var_name_stored() {
         default_value: None,
         annotations: vec![],
         inferred_type: None,
+        is_static: false,
     };
     assert_eq!(cv.name.value, "speed");
 }
@@ -38,6 +40,7 @@ fn test_class_var_with_type_hint() {
         default_value: None,
         annotations: vec![],
         inferred_type: None,
+        is_static: false,
     };
     assert!(cv.type_hint.is_some());
     assert_eq!(cv.type_hint.as_ref().unwrap().name(), "float");
@@ -52,6 +55,7 @@ fn test_class_var_with_default_value() {
         default_value: Some(int_expr(0)),
         annotations: vec![],
         inferred_type: None,
+        is_static: false,
     };
     assert!(cv.default_value.is_some());
 }
@@ -65,6 +69,7 @@ fn test_class_var_with_annotations() {
         default_value: None,
         annotations: vec![Annotation::Export, Annotation::OnReady],
         inferred_type: None,
+        is_static: false,
     };
     assert_eq!(cv.annotations.len(), 2);
 }
@@ -78,6 +83,7 @@ fn test_class_var_inferred_type_none_initially() {
         default_value: None,
         annotations: vec![],
         inferred_type: None,
+        is_static: false,
     };
     assert!(cv.inferred_type.is_none());
 }
@@ -91,6 +97,7 @@ fn test_class_var_inferred_type_can_be_set() {
         default_value: None,
         annotations: vec![],
         inferred_type: None,
+        is_static: false,
     };
     cv.inferred_type = Some(InferredType::Int);
     assert_eq!(cv.inferred_type, Some(InferredType::Int));
@@ -105,6 +112,7 @@ fn test_class_var_debug_clone_eq() {
         default_value: None,
         annotations: vec![],
         inferred_type: None,
+        is_static: false,
     };
     let c = cv.clone();
     assert_eq!(cv, c);

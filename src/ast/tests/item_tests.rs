@@ -24,6 +24,7 @@ fn make_class_var() -> ClassVar {
         default_value: None,
         annotations: vec![],
         inferred_type: None,
+        is_static: false,
     }
 }
 

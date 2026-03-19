@@ -49,6 +49,7 @@ fn test_inner_class_nested_in_file() {
         class_name: None,
         extends: None,
         items: vec![Item::InnerClass(ic)],
+        is_tool: false,
     };
     assert!(f.items[0].as_inner_class().is_some());
 }

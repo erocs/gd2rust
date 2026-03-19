@@ -15,6 +15,7 @@ pub struct File {
     pub class_name: Option<Spanned<String>>,
     pub extends: Option<Spanned<String>>,
     pub items: Vec<Item>,
+    pub is_tool: bool,
 }
 
 // ── Top-Level Items ───────────────────────────────────────────────────────────
@@ -74,6 +75,7 @@ pub struct ClassVar {
     pub default_value: Option<Expr>,
     pub annotations: Vec<Annotation>,
     pub inferred_type: Option<InferredType>,
+    pub is_static: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn test_onready_with_dollar_default_does_not_generate_init() {
+    // @onready fields must NOT be initialised inside fn init() — that would
+    // reference `self.base()` which is unavailable during construction.
+    // The only assignment must happen inside fn ready().
+    let src = full_pipeline(
+        "extends Node\nclass_name Demo\n@onready var node: Node = $MyNode\n"
+    );
+    assert!(
+        !src.source.contains("fn init("),
+        "expected no 'fn init(' when only onready fields have defaults:\n{}", src.source
+    );
+    assert!(
+        src.source.contains("fn ready("),
+        "expected 'fn ready(' for onready initialisation:\n{}", src.source
+    );
+}
+
+#[test]
 fn test_onready_field_type_is_option_gd() {
     // Phase 3: @onready vars must be emitted as Option<Gd<T>>, not Gd<T>.
     let src = full_pipeline("extends Node\nclass_name Demo\n@onready var label: Label\n");

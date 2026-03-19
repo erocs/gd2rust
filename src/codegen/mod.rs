@@ -5,8 +5,9 @@
 
 use std::collections::HashSet;
 use crate::ast::{
-    File, Item, ClassVar, Func, Signal, Annotation,
+    File, Item, ClassVar, Func, Signal, Annotation, InnerClass,
     Stmt, StmtKind, Expr, ExprKind, BinOp, UnaryOp, AugAssignOp,
+    MatchPattern,
 };
 use crate::shared::{Span, Diagnostic, TypeEnv, InferredType};
 use crate::type_map::TypeMap;
@@ -153,12 +154,14 @@ impl<'a> Generator<'a> {
 
         // Partition items
         let mut fields: Vec<&ClassVar> = Vec::new();
+        let mut static_vars: Vec<&ClassVar> = Vec::new();
         let mut virtual_methods: Vec<&Func> = Vec::new();
         let mut public_methods: Vec<&Func> = Vec::new();
         let mut private_methods: Vec<&Func> = Vec::new();
         let mut signals: Vec<&Signal> = Vec::new();
         let mut enums_src: Vec<String> = Vec::new();
         let mut consts: Vec<String> = Vec::new();
+        let mut inner_classes: Vec<&InnerClass> = Vec::new();
 
         // Pre-pass: generate enums and consts (no mutable state needed)
         for item in &file.items {
@@ -182,7 +185,13 @@ impl<'a> Generator<'a> {
                     };
                     consts.push(format!("    const {}: {rust_type} = {val};\n", c.name.value));
                 }
-                Item::ClassVar(v) => fields.push(v),
+                Item::ClassVar(v) => {
+                    if v.is_static {
+                        static_vars.push(v);
+                    } else {
+                        fields.push(v);
+                    }
+                }
                 Item::Func(f) => {
                     if f.is_virtual {
                         virtual_methods.push(f);
@@ -193,7 +202,7 @@ impl<'a> Generator<'a> {
                     }
                 }
                 Item::Signal(s) => signals.push(s),
-                Item::InnerClass(_) => {} // phase 1: skip inner classes
+                Item::InnerClass(ic) => inner_classes.push(ic),
             }
         }
 
@@ -202,9 +211,20 @@ impl<'a> Generator<'a> {
 
         let mut out = String::new();
 
+        // ── Static vars (top-level statics) ───────────────────────────────────
+        for sv in &static_vars {
+            let sv_code = self.gen_static_var(sv);
+            out.push_str(&sv_code);
+        }
+
         // ── Struct definition ──────────────────────────────────────────────────
+        let class_attr = if file.is_tool {
+            format!("#[class(tool, base = {base})]")
+        } else {
+            format!("#[class(base = {base})]")
+        };
         out.push_str(&format!(
-            "#[derive(GodotClass)]\n#[class(base = {base})]\npub struct {struct_name} {{\n    #[base]\n    base: Base<{base}>,\n"
+            "#[derive(GodotClass)]\n{class_attr}\npub struct {struct_name} {{\n    #[base]\n    base: Base<{base}>,\n"
         ));
         for field in &fields {
             let field_code = self.gen_field(field);
@@ -217,29 +237,69 @@ impl<'a> Generator<'a> {
             out.push_str(e);
         }
 
+        // ── Onready fields ─────────────────────────────────────────────────────
+        let onready_fields: Vec<&ClassVar> = fields.iter()
+            .filter(|f| f.annotations.iter().any(|a| matches!(a, Annotation::OnReady)))
+            .copied()
+            .collect();
+
+        let onready_stmts: Vec<String> = onready_fields.iter().map(|f| {
+            match &f.default_value {
+                Some(e) if matches!(e.kind, ExprKind::GetNode(_)) => {
+                    if let ExprKind::GetNode(path) = &e.kind {
+                        let type_name = match &f.inferred_type {
+                            Some(InferredType::Class(name)) => name.clone(),
+                            _ => f.type_hint.as_ref().map(|t| t.name().to_string()).unwrap_or("Node".to_string()),
+                        };
+                        format!("self.{} = Some(self.base().get_node_as::<{type_name}>(\"{}\"))", f.name.value, path.value)
+                    } else {
+                        format!("self.{} = None", f.name.value)
+                    }
+                }
+                _ => format!("self.{} = None", f.name.value),
+            }
+        }).collect();
+
+        let has_ready = virtual_methods.iter().any(|f| f.name.value == "_ready");
+
         // ── Virtual trait impl ─────────────────────────────────────────────────
         // Emit when there are virtual methods OR when the class has no methods
         // at all (still needs the impl block for a well-formed gdext class).
         let has_any_methods = !virtual_methods.is_empty()
             || !public_methods.is_empty()
             || !private_methods.is_empty();
-        let fields_with_defaults: bool = fields.iter().any(|f| f.default_value.is_some());
-        if !virtual_methods.is_empty() || !has_any_methods || fields_with_defaults {
+        let fields_with_defaults: bool = fields.iter().filter(|f| !is_onready(f)).any(|f| f.default_value.is_some());
+        if !virtual_methods.is_empty() || !has_any_methods || fields_with_defaults || !onready_stmts.is_empty() {
             let trait_name = virtual_methods
                 .first()
                 .and_then(|f| f.virtual_trait.as_deref())
                 .unwrap_or(&format!("I{base}"))
                 .to_string();
             out.push_str(&format!("\nimpl {trait_name} for {struct_name} {{\n"));
-            // fn init() — emit when any field has a default value
+            // fn init() — emit when any non-onready field has a default value
             if fields_with_defaults {
-                let init_str = self.gen_init(base, &fields);
+                let non_onready: Vec<&ClassVar> = fields.iter().filter(|f| !is_onready(*f)).copied().collect();
+                let init_str = self.gen_init(base, &non_onready);
                 out.push_str(&init_str);
+            }
+            // Synthesize ready() if there are onready stmts but no existing _ready
+            if !onready_stmts.is_empty() && !has_ready {
+                out.push_str("    fn ready(&mut self) {\n");
+                for stmt in &onready_stmts {
+                    out.push_str(&format!("        {stmt};\n"));
+                }
+                out.push_str("    }\n");
             }
             // Collect method strings first to avoid borrow issues
             let method_strs: Vec<String> = virtual_methods
                 .iter()
-                .map(|f| self.gen_virtual_method(f))
+                .map(|f| {
+                    if f.name.value == "_ready" && !onready_stmts.is_empty() {
+                        self.gen_virtual_method_with_prepend(f, &onready_stmts)
+                    } else {
+                        self.gen_virtual_method(f)
+                    }
+                })
                 .collect();
             for s in method_strs {
                 out.push_str(&s);
@@ -282,6 +342,12 @@ impl<'a> Generator<'a> {
             out.push_str("}\n");
         }
 
+        // ── Inner classes ──────────────────────────────────────────────────────
+        for ic in &inner_classes {
+            let ic_code = self.gen_inner_class(ic);
+            out.push_str(&ic_code);
+        }
+
         GeneratedSource {
             class_name,
             source: out,
@@ -311,7 +377,13 @@ impl<'a> Generator<'a> {
             }
         }
 
-        let rust_type = self.type_map.map_type(&inferred_type);
+        let is_onready = field.annotations.iter().any(|a| matches!(a, Annotation::OnReady));
+        let rust_type_raw = self.type_map.map_type(&inferred_type);
+        let rust_type = if is_onready {
+            format!("Option<{rust_type_raw}>")
+        } else {
+            rust_type_raw
+        };
         let mut out = String::new();
 
         for ann in &field.annotations {
@@ -322,7 +394,7 @@ impl<'a> Generator<'a> {
                     out.push_str("    #[export]\n");
                 }
                 Annotation::OnReady => {
-                    out.push_str("    #[onready]\n");
+                    // OnReady fields are initialized in ready(), not via #[onready]
                 }
                 _ => {}
             }
@@ -450,7 +522,29 @@ impl<'a> Generator<'a> {
         if func.is_coroutine {
             out.push_str("    #[coroutine]\n");
         }
-        out.push_str("    #[func]\n");
+        out.push_str(&format!("    fn {name}({params}){ret} {body}\n"));
+        out
+    }
+
+    fn gen_virtual_method_with_prepend(&mut self, func: &Func, prepend: &[String]) -> String {
+        let name = func.name.value.trim_start_matches('_');
+        let params = self.method_params(func, true);
+        let ret = self.method_return(func);
+        let mut out = String::new();
+        if func.is_coroutine {
+            out.push_str("    #[coroutine]\n");
+        }
+        let mut body = String::from("{\n");
+        for stmt in prepend {
+            body.push_str(&format!("        {stmt};\n"));
+        }
+        for stmt in &func.body {
+            let s = self.gen_stmt(stmt);
+            if !s.is_empty() {
+                body.push_str(&format!("        {s};\n"));
+            }
+        }
+        body.push_str("    }");
         out.push_str(&format!("    fn {name}({params}){ret} {body}\n"));
         out
     }
@@ -552,8 +646,26 @@ impl<'a> Generator<'a> {
                 let body_block = self.gen_body(&body_stmts);
                 format!("while {cond} {body_block}")
             }
-            StmtKind::Match(_) => {
-                "// TODO: match statement not yet supported".to_string()
+            StmtKind::Match(match_stmt) => {
+                let value_stmts = match_stmt.arms.iter().map(|arm| {
+                    arm.body.iter()
+                        .map(|s| self.gen_stmt(s))
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                }).collect::<Vec<_>>();
+                let value = self.gen_expr(&match_stmt.value);
+                let mut out = format!("match {value} {{");
+                for (arm, body_stmts) in match_stmt.arms.iter().zip(value_stmts.iter()) {
+                    let pat = self.gen_match_pattern(&arm.pattern);
+                    let body = if body_stmts.is_empty() {
+                        "{}".to_string()
+                    } else {
+                        format!("{{ {} }}", body_stmts.join("; "))
+                    };
+                    out.push_str(&format!(" {pat} => {body},"));
+                }
+                out.push_str(" }");
+                out
             }
         }
     }
@@ -785,9 +897,104 @@ impl<'a> Generator<'a> {
         let s = self.type_map.map_type(&inferred);
         if s.is_empty() { "Variant".to_string() } else { s }
     }
+
+    fn gen_match_pattern(&mut self, pattern: &MatchPattern) -> String {
+        match pattern {
+            MatchPattern::Wildcard => "_".to_string(),
+            MatchPattern::Literal(expr) => {
+                match &expr.kind {
+                    ExprKind::IntLit(n) => n.to_string(),
+                    ExprKind::FloatLit(f) => f.to_string(),
+                    ExprKind::StringLit(s) => format!("\"{s}\""),
+                    ExprKind::BoolLit(b) => b.to_string(),
+                    _ => {
+                        self.errors.push(CodegenError::UnsupportedConstruct {
+                            description: "complex literal match pattern not yet supported, emitting wildcard".to_string(),
+                            span: expr.span.clone(),
+                        });
+                        "_".to_string()
+                    }
+                }
+            }
+            MatchPattern::Binding { name, .. } => name.value.clone(),
+            MatchPattern::EnumVariant { enum_name, variant } => {
+                format!("{}::{}", enum_name.value, variant.value)
+            }
+            MatchPattern::Alternative(patterns) => {
+                let parts: Vec<String> = patterns.iter().map(|p| self.gen_match_pattern(p)).collect();
+                parts.join(" | ")
+            }
+            MatchPattern::Array(patterns) => {
+                let parts: Vec<String> = patterns.iter().map(|p| self.gen_match_pattern(p)).collect();
+                format!("[{}]", parts.join(", "))
+            }
+            MatchPattern::Rest => "..".to_string(),
+        }
+    }
+
+    fn gen_static_var(&mut self, sv: &ClassVar) -> String {
+        let static_name = sv.name.value.to_ascii_uppercase().replace('-', "_");
+        let ty = sv.inferred_type.as_ref().cloned().or_else(|| {
+            sv.type_hint.as_ref().map(|th| match th.name() {
+                "int" => InferredType::Int,
+                "bool" => InferredType::Bool,
+                "float" => InferredType::Float,
+                _ => InferredType::Float,
+            })
+        }).unwrap_or(InferredType::Float);
+
+        match ty {
+            InferredType::Int => {
+                let val = sv.default_value.as_ref().map(|e| self.gen_expr(e)).unwrap_or_else(|| "0".to_string());
+                self.add_import("use std::sync::atomic::{AtomicI64, Ordering};".to_string());
+                format!("static {static_name}: AtomicI64 = AtomicI64::new({val});\n")
+            }
+            InferredType::Bool => {
+                let val = sv.default_value.as_ref().map(|e| self.gen_expr(e)).unwrap_or_else(|| "false".to_string());
+                self.add_import("use std::sync::atomic::{AtomicBool, Ordering};".to_string());
+                format!("static {static_name}: AtomicBool = AtomicBool::new({val});\n")
+            }
+            _ => {
+                let val = sv.default_value.as_ref().map(|e| self.gen_expr(e)).unwrap_or_else(|| "0.0".to_string());
+                self.add_import("use std::sync::Mutex;".to_string());
+                format!("static {static_name}: Mutex<f64> = Mutex::new({val});\n")
+            }
+        }
+    }
+
+    fn gen_inner_class(&mut self, ic: &InnerClass) -> String {
+        let base = ic.extends.as_ref().map(|s| s.value.as_str()).unwrap_or("RefCounted");
+        let name = &ic.name.value;
+        let mut out = String::from("\n");
+        out.push_str(&format!("#[derive(GodotClass)]\n#[class(base = {base})]\npub struct {name} {{\n    #[base]\n    base: Base<{base}>,\n"));
+        for item in &ic.items {
+            if let Item::ClassVar(cv) = item {
+                let rust_type = match &cv.inferred_type {
+                    Some(t) => self.type_map.map_type(t),
+                    None => match &cv.type_hint {
+                        Some(th) => self.map_type_name(th.name()),
+                        None => "Variant".to_string(),
+                    },
+                };
+                out.push_str(&format!("    pub {}: {rust_type},\n", cv.name.value));
+            }
+            if let Item::Func(f) = item {
+                self.errors.push(CodegenError::UnsupportedConstruct {
+                    description: format!("inner class method '{}' not yet supported", f.name.value),
+                    span: f.span.clone(),
+                });
+            }
+        }
+        out.push_str("}\n");
+        out
+    }
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
+
+fn is_onready(f: &ClassVar) -> bool {
+    f.annotations.iter().any(|a| matches!(a, Annotation::OnReady))
+}
 
 /// Replace `{0}`, `{1}`, … placeholders in `template` with the corresponding
 /// elements of `args`.

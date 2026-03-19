@@ -37,12 +37,13 @@ fn test_export_bool_field_maps_to_bool() {
 }
 
 #[test]
-fn test_onready_field_gets_onready_attribute() {
-    // The implementation emits #[onready] for @onready fields
+fn test_onready_field_no_onready_attribute_emitted() {
+    // @onready fields do NOT emit #[onready]; instead they use Option<> type
+    // and are initialized in fn ready().
     let src = full_pipeline("extends Node\n@onready var label: Node = null\n");
     assert!(
-        src.source.contains("#[onready]"),
-        "expected '#[onready]' attribute for @onready field in source:\n{}", src.source
+        !src.source.contains("#[onready]"),
+        "expected no '#[onready]' attribute for @onready field in source:\n{}", src.source
     );
 }
 

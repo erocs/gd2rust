@@ -194,6 +194,10 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
             };
             MappedCall::new(format!("self.base_mut().emit_signal({{0}}.into(), {payload})"))
         }
+        "connect" =>
+            MappedCall::new("self.base_mut().connect({0}.into(), {1})"),
+        "disconnect" =>
+            MappedCall::new("self.base_mut().disconnect({0}.into(), {1})"),
         _ => return None,
     };
     Some(mc)

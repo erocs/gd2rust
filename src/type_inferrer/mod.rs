@@ -153,6 +153,8 @@ impl<'a> Inferrer<'a> {
             }
         }
 
+        let is_tool = file.is_tool;
+
         // Pre-pass 1: collect explicitly annotated function signatures
         for item in &file.items {
             if let Item::Func(func) = item {
@@ -186,7 +188,7 @@ impl<'a> Inferrer<'a> {
             .map(|item| self.process_item(item))
             .collect();
 
-        File { span, class_name, extends, items }
+        File { span, class_name, extends, items, is_tool }
     }
 
     // ── Type resolution ───────────────────────────────────────────────────────
@@ -679,11 +681,13 @@ impl<'a> Inferrer<'a> {
         if builtin_type(name).is_some() || self.registry.is_known(name) {
             return InferredType::Class(name.to_string());
         }
-        // Unknown
-        self.diagnostics.push(Diagnostic::error(
-            format!("Unknown name: {name}"),
-            span.clone(),
-        ));
+        // Unknown — suppress error when we have an extends class (GDScript is dynamic)
+        if self.extends.is_none() {
+            self.diagnostics.push(Diagnostic::error(
+                format!("Unknown name: {name}"),
+                span.clone(),
+            ));
+        }
         InferredType::Variant
     }
 

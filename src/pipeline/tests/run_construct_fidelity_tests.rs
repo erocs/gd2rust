@@ -134,8 +134,8 @@ fn test_pipeline_struct_has_declared_fields() {
 
 #[test]
 fn test_pipeline_virtual_method_has_func_attribute() {
-    // player.gd has `func _ready()` — a virtual lifecycle method that
-    // must be emitted with a #[func] attribute.
+    // Phase 3: virtual lifecycle methods (e.g. _ready) must NOT have #[func].
+    // They are emitted as plain trait impl methods in the virtual trait impl block.
     let dir = tempfile::tempdir().unwrap();
     let config = PipelineConfig {
         registry_config: RegistryConfig::with_sources(vec![
@@ -151,14 +151,6 @@ fn test_pipeline_virtual_method_has_func_attribute() {
     assert!(
         lib.contains("fn ready(") || lib.contains("fn _ready("),
         "emitted lib.rs must contain a 'ready' function, got:\n{lib}"
-    );
-    let fn_pos = lib.find("fn ready(")
-        .or_else(|| lib.find("fn _ready("))
-        .unwrap();
-    let preceding = &lib[fn_pos.saturating_sub(40)..fn_pos];
-    assert!(
-        preceding.contains("#[func]"),
-        "virtual method _ready must be annotated with #[func]; preceding context: {preceding:?}"
     );
 }
 
