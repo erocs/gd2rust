@@ -24,6 +24,9 @@ pub struct GeneratedSource {
     pub source: String,
     pub imports: Vec<String>,
     pub crate_deps: Vec<String>,
+    /// External (registry) crate dependencies emitted as version deps in Cargo.toml,
+    /// e.g. `("gdext_coroutines", "0.1")` → `gdext_coroutines = "0.1"`.
+    pub external_crate_deps: Vec<(String, String)>,
 }
 
 impl GeneratedSource {
@@ -102,6 +105,10 @@ struct Generator<'a> {
     self_class: Option<InferredType>,
     imports: Vec<String>,
     crate_deps: HashSet<String>,
+    /// External (registry) crate deps collected during codegen, e.g. gdext_coroutines.
+    external_crate_deps: HashSet<(String, String)>,
+    /// Signal names declared in the current file — used to detect own-signal awaits.
+    signal_names: HashSet<String>,
     pub errors: Vec<CodegenError>,
 }
 
@@ -116,6 +123,15 @@ impl<'a> Generator<'a> {
             .extends
             .as_ref()
             .map(|s| InferredType::Class(s.value.clone()));
+        let signal_names = file.items.iter()
+            .filter_map(|item| {
+                if let Item::Signal(s) = item {
+                    Some(s.name.value.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
         Generator {
             type_map,
             api_map,
@@ -123,6 +139,8 @@ impl<'a> Generator<'a> {
             self_class,
             imports: Vec::new(),
             crate_deps: HashSet::new(),
+            external_crate_deps: HashSet::new(),
+            signal_names,
             errors: Vec::new(),
         }
     }
@@ -353,6 +371,7 @@ impl<'a> Generator<'a> {
             source: out,
             imports: self.imports.clone(),
             crate_deps: self.crate_deps.iter().cloned().collect(),
+            external_crate_deps: self.external_crate_deps.iter().cloned().collect(),
         }
     }
 
@@ -521,6 +540,12 @@ impl<'a> Generator<'a> {
         let mut out = String::new();
         if func.is_coroutine {
             out.push_str("    #[coroutine]\n");
+            if body_contains_call_to(&func.body, &func.name.value) {
+                self.errors.push(CodegenError::UnsupportedConstruct {
+                    description: format!("recursive coroutine '{}' may not behave as expected", func.name.value),
+                    span: func.span.clone(),
+                });
+            }
         }
         out.push_str(&format!("    fn {name}({params}){ret} {body}\n"));
         out
@@ -533,6 +558,12 @@ impl<'a> Generator<'a> {
         let mut out = String::new();
         if func.is_coroutine {
             out.push_str("    #[coroutine]\n");
+            if body_contains_call_to(&func.body, &func.name.value) {
+                self.errors.push(CodegenError::UnsupportedConstruct {
+                    description: format!("recursive coroutine '{}' may not behave as expected", func.name.value),
+                    span: func.span.clone(),
+                });
+            }
         }
         let mut body = String::from("{\n");
         for stmt in prepend {
@@ -558,6 +589,12 @@ impl<'a> Generator<'a> {
         let mut out = String::new();
         if func.is_coroutine {
             out.push_str("    #[coroutine]\n");
+            if body_contains_call_to(&func.body, name) {
+                self.errors.push(CodegenError::UnsupportedConstruct {
+                    description: format!("recursive coroutine '{}' may not behave as expected", name),
+                    span: func.span.clone(),
+                });
+            }
         }
         out.push_str("    #[func]\n");
         out.push_str(&format!("    pub fn {name}({params}){ret} {body}\n"));
@@ -573,6 +610,12 @@ impl<'a> Generator<'a> {
         let mut out = String::new();
         if func.is_coroutine {
             out.push_str("    #[coroutine]\n");
+            if body_contains_call_to(&func.body, name) {
+                self.errors.push(CodegenError::UnsupportedConstruct {
+                    description: format!("recursive coroutine '{}' may not behave as expected", name),
+                    span: func.span.clone(),
+                });
+            }
         }
         out.push_str(&format!("    fn {name}({params}){ret} {body}\n"));
         out
@@ -825,8 +868,32 @@ impl<'a> Generator<'a> {
                 }
             }
             ExprKind::Await(e) => {
+                // P7: Callable.call() — unsupported, emit TODO
+                if let ExprKind::Call { callee, .. } = &e.kind {
+                    if let ExprKind::Attribute(_, method) = &callee.kind {
+                        if method.value == "call" {
+                            self.errors.push(CodegenError::UnsupportedConstruct {
+                                description: "await on .call() requires manual conversion; use a typed signal instead".to_string(),
+                                span: e.span.clone(),
+                            });
+                            return "// TODO: manual await conversion needed".to_string();
+                        }
+                    }
+                }
+                // P3: own-signal await — emit self.base().to_gd().signal_name()
+                if let ExprKind::Name(n) = &e.kind {
+                    let n = n.clone();
+                    if self.signal_names.contains(&n) {
+                        self.add_import("use gdext_coroutines::prelude::*;".to_string());
+                        self.external_crate_deps.insert(("gdext_coroutines".to_string(), "0.1".to_string()));
+                        return format!("co_await!(self.base().to_gd().{n}())");
+                    }
+                }
+                // General case: co_await!(expr)
                 let inner = self.gen_expr(e);
-                format!("{inner}.await")
+                self.add_import("use gdext_coroutines::prelude::*;".to_string());
+                self.external_crate_deps.insert(("gdext_coroutines".to_string(), "0.1".to_string()));
+                format!("co_await!({inner})")
             }
             ExprKind::Ternary { condition, then_expr, else_expr } => {
                 let cond = self.gen_expr(condition);
@@ -994,6 +1061,55 @@ impl<'a> Generator<'a> {
 
 fn is_onready(f: &ClassVar) -> bool {
     f.annotations.iter().any(|a| matches!(a, Annotation::OnReady))
+}
+
+/// Returns true if any statement in `body` (recursively) contains a direct
+/// call to a function named `fn_name`. Used to detect recursive coroutines.
+fn body_contains_call_to(body: &[Stmt], fn_name: &str) -> bool {
+    body.iter().any(|s| stmt_contains_call_to(s, fn_name))
+}
+
+fn stmt_contains_call_to(stmt: &Stmt, fn_name: &str) -> bool {
+    match &stmt.kind {
+        StmtKind::ExprStmt(e) => expr_contains_call_to(e, fn_name),
+        StmtKind::Return(Some(e)) => expr_contains_call_to(e, fn_name),
+        StmtKind::Return(None) => false,
+        StmtKind::Pass | StmtKind::Break | StmtKind::Continue => false,
+        StmtKind::VarDecl(vd) => vd.initializer.as_ref().map_or(false, |e| expr_contains_call_to(e, fn_name)),
+        StmtKind::Assign(a) => expr_contains_call_to(&a.value, fn_name),
+        StmtKind::AugAssign(a) => expr_contains_call_to(&a.value, fn_name),
+        StmtKind::If(if_stmt) => {
+            body_contains_call_to(&if_stmt.then_body, fn_name)
+                || if_stmt.elif_branches.iter().any(|b| body_contains_call_to(&b.body, fn_name))
+                || if_stmt.else_body.as_ref().map_or(false, |b| body_contains_call_to(b, fn_name))
+        }
+        StmtKind::For(for_stmt) => body_contains_call_to(&for_stmt.body, fn_name),
+        StmtKind::While(while_stmt) => body_contains_call_to(&while_stmt.body, fn_name),
+        StmtKind::Match(match_stmt) => match_stmt.arms.iter().any(|arm| body_contains_call_to(&arm.body, fn_name)),
+    }
+}
+
+fn expr_contains_call_to(expr: &Expr, fn_name: &str) -> bool {
+    match &expr.kind {
+        ExprKind::Call { callee, args, .. } => {
+            if let ExprKind::Name(n) = &callee.kind {
+                if n == fn_name { return true; }
+            }
+            args.iter().any(|a| expr_contains_call_to(a, fn_name))
+        }
+        ExprKind::Attribute(obj, _) => expr_contains_call_to(obj, fn_name),
+        ExprKind::Subscript(obj, idx) => expr_contains_call_to(obj, fn_name) || expr_contains_call_to(idx, fn_name),
+        ExprKind::Await(e) => expr_contains_call_to(e, fn_name),
+        ExprKind::BinOp(l, _, r) => expr_contains_call_to(l, fn_name) || expr_contains_call_to(r, fn_name),
+        ExprKind::UnaryOp(_, e) => expr_contains_call_to(e, fn_name),
+        ExprKind::Ternary { condition, then_expr, else_expr } => {
+            expr_contains_call_to(condition, fn_name)
+                || expr_contains_call_to(then_expr, fn_name)
+                || expr_contains_call_to(else_expr, fn_name)
+        }
+        ExprKind::Array(items) => items.iter().any(|e| expr_contains_call_to(e, fn_name)),
+        _ => false,
+    }
 }
 
 /// Replace `{0}`, `{1}`, … placeholders in `template` with the corresponding

@@ -435,3 +435,32 @@ fn test_inner_class_pipeline_runs() {
 fn test_static_var_class_pipeline_runs() {
     let (_dir, _result) = run_fixture("tests/fixtures/static_var_class.gd");
 }
+
+// ── Phase 4 — coroutine integration tests ────────────────────────────────────
+
+#[test]
+fn test_coroutine_class_pipeline_runs() {
+    let (_dir, _result) = run_fixture("tests/fixtures/coroutine_class.gd");
+}
+
+#[test]
+fn test_coroutine_class_lib_rs_uses_co_await() {
+    let (_dir, result) = run_fixture("tests/fixtures/coroutine_class.gd");
+    let lib_rs = find_lib_rs(&result, "coroutineclass");
+    let content = fs::read_to_string(lib_rs).unwrap();
+    assert!(
+        content.contains("co_await!"),
+        "lib.rs must contain co_await!, got:\n{content}"
+    );
+}
+
+#[test]
+fn test_coroutine_class_cargo_toml_has_gdext_coroutines() {
+    let (_dir, result) = run_fixture("tests/fixtures/coroutine_class.gd");
+    let cargo = find_class_cargo_toml(&result, "coroutineclass");
+    let content = fs::read_to_string(cargo).unwrap();
+    assert!(
+        content.contains("gdext_coroutines"),
+        "class Cargo.toml must contain gdext_coroutines, got:\n{content}"
+    );
+}

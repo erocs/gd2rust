@@ -7,6 +7,7 @@ fn test_generated_source_fields_accessible() {
         source: "pub struct Player {}".to_string(),
         imports: vec!["use godot::prelude::*;".to_string()],
         crate_deps: vec!["Enemy".to_string()],
+        external_crate_deps: vec![],
     };
     assert_eq!(gs.class_name, "Player");
     assert_eq!(gs.source, "pub struct Player {}");
@@ -21,6 +22,7 @@ fn test_generated_source_debug_is_non_empty() {
         source: "".to_string(),
         imports: vec![],
         crate_deps: vec![],
+        external_crate_deps: vec![],
     };
     assert!(!format!("{gs:?}").is_empty());
 }
@@ -32,6 +34,7 @@ fn test_generated_source_clone() {
         source: "src".to_string(),
         imports: vec!["use foo;".to_string()],
         crate_deps: vec![],
+        external_crate_deps: vec![],
     };
     assert_eq!(gs.clone(), gs);
 }
@@ -43,6 +46,7 @@ fn test_generated_source_partial_eq_same() {
         source: "s".to_string(),
         imports: vec![],
         crate_deps: vec![],
+        external_crate_deps: vec![],
     };
     let b = a.clone();
     assert_eq!(a, b);
@@ -55,12 +59,14 @@ fn test_generated_source_partial_eq_different_class_name() {
         source: "s".to_string(),
         imports: vec![],
         crate_deps: vec![],
+        external_crate_deps: vec![],
     };
     let b = GeneratedSource {
         class_name: "B".to_string(),
         source: "s".to_string(),
         imports: vec![],
         crate_deps: vec![],
+        external_crate_deps: vec![],
     };
     assert_ne!(a, b);
 }
@@ -72,6 +78,7 @@ fn test_into_full_source_no_imports_returns_source() {
         source: "pub struct Player {}".to_string(),
         imports: vec![],
         crate_deps: vec![],
+        external_crate_deps: vec![],
     };
     let full = gs.into_full_source();
     assert!(
@@ -87,6 +94,7 @@ fn test_into_full_source_prepends_imports_before_source() {
         source: "pub struct Player {}".to_string(),
         imports: vec!["use godot::prelude::*;".to_string()],
         crate_deps: vec![],
+        external_crate_deps: vec![],
     };
     let full = gs.into_full_source();
     let import_pos = full.find("use godot::prelude::*;").unwrap();
@@ -104,6 +112,7 @@ fn test_into_full_source_multiple_imports_all_present() {
             "use rand;".to_string(),
         ],
         crate_deps: vec![],
+        external_crate_deps: vec![],
     };
     let full = gs.into_full_source();
     assert!(

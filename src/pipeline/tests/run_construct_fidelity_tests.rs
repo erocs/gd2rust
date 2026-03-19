@@ -182,3 +182,94 @@ fn test_pipeline_typed_parameters_emitted() {
         "take_damage signature must contain typed 'amount' parameter; sig: {sig:?}"
     );
 }
+
+// ── Phase 4 tests — coroutine pipeline fidelity ───────────────────────────────
+
+#[test]
+fn test_pipeline_coroutine_uses_co_await_not_dot_await() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = PipelineConfig {
+        registry_config: RegistryConfig::with_sources(vec![
+            PathBuf::from("tests/fixtures/coroutine_class.gd"),
+        ]),
+        transpile_files: vec![],
+        emitter_config: EmitterConfig::for_test(dir.path().to_path_buf(), "proj"),
+    };
+    rust_gdext_pipeline().run(config).unwrap();
+    let lib = std::fs::read_to_string(
+        dir.path().join("coroutineclass").join("src").join("lib.rs")
+    ).unwrap();
+    assert!(
+        lib.contains("co_await!"),
+        "coroutine lib.rs must use co_await!, got:\n{lib}"
+    );
+    assert!(
+        !lib.contains(".await"),
+        "coroutine lib.rs must not use .await syntax, got:\n{lib}"
+    );
+}
+
+#[test]
+fn test_pipeline_coroutine_cargo_toml_has_gdext_coroutines() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = PipelineConfig {
+        registry_config: RegistryConfig::with_sources(vec![
+            PathBuf::from("tests/fixtures/coroutine_class.gd"),
+        ]),
+        transpile_files: vec![],
+        emitter_config: EmitterConfig::for_test(dir.path().to_path_buf(), "proj"),
+    };
+    rust_gdext_pipeline().run(config).unwrap();
+    let cargo = std::fs::read_to_string(
+        dir.path().join("coroutineclass").join("Cargo.toml")
+    ).unwrap();
+    assert!(
+        cargo.contains("gdext_coroutines"),
+        "coroutine class Cargo.toml must contain gdext_coroutines, got:\n{cargo}"
+    );
+}
+
+#[test]
+fn test_pipeline_timer_coroutine() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = PipelineConfig {
+        registry_config: RegistryConfig::with_sources(vec![
+            PathBuf::from("tests/fixtures/timer_coroutine.gd"),
+        ]),
+        transpile_files: vec![],
+        emitter_config: EmitterConfig::for_test(dir.path().to_path_buf(), "proj"),
+    };
+    let result = rust_gdext_pipeline().run(config);
+    assert!(result.is_ok(), "pipeline must succeed for timer_coroutine.gd");
+    let lib = std::fs::read_to_string(
+        dir.path().join("timercoroutine").join("src").join("lib.rs")
+    ).unwrap();
+    assert!(
+        lib.contains("co_await!"),
+        "timer_coroutine lib.rs must contain co_await!, got:\n{lib}"
+    );
+}
+
+#[test]
+fn test_pipeline_signal_await_class() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = PipelineConfig {
+        registry_config: RegistryConfig::with_sources(vec![
+            PathBuf::from("tests/fixtures/signal_await_class.gd"),
+        ]),
+        transpile_files: vec![],
+        emitter_config: EmitterConfig::for_test(dir.path().to_path_buf(), "proj"),
+    };
+    let result = rust_gdext_pipeline().run(config);
+    assert!(result.is_ok(), "pipeline must succeed for signal_await_class.gd");
+    // Find the lib.rs from written files
+    let result = result.unwrap();
+    let lib_path = result.emit_output.written_files.iter()
+        .find(|p| p.file_name().unwrap_or_default() == "lib.rs")
+        .unwrap();
+    let lib = std::fs::read_to_string(dir.path().join(lib_path)).unwrap();
+    assert!(
+        lib.contains("co_await!"),
+        "signal_await_class lib.rs must contain co_await!, got:\n{lib}"
+    );
+}

@@ -76,3 +76,6 @@ mod generate_match;
 mod generate_inner_class;
 mod generate_static_var;
 mod generate_signal_emission;
+
+// ── Phase 4 tests ─────────────────────────────────────────────────────────────
+mod generate_coroutine;

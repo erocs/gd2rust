@@ -45,6 +45,7 @@ fn test_emit_class_source_at_expected_path() {
         source: "pub struct Enemy {}".into(),
         imports: vec!["use godot::prelude::*;".into()],
         crate_deps: vec![],
+        external_crate_deps: vec![],
     }];
     let config = EmitterConfig::for_test(dir.path().to_path_buf(), "game");
     emit(sources, config, "4.6.1").unwrap();
@@ -72,6 +73,7 @@ fn test_emit_crate_dep_added_to_cargo_toml() {
         source: "// player references enemy".into(),
         imports: vec![],
         crate_deps: vec!["Enemy".into()],
+        external_crate_deps: vec![],
     }];
     let config = EmitterConfig::for_test(dir.path().to_path_buf(), "game");
     emit(sources, config, "4.6.1").unwrap();

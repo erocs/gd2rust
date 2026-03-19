@@ -105,3 +105,57 @@ fn test_class_cargo_toml_multiple_crate_deps() {
     assert!(cargo.contains("enemy"));
     assert!(cargo.contains("gamemanager"));
 }
+
+// ── Phase 4 tests — external_crate_deps ──────────────────────────────────────
+
+#[test]
+fn test_gdext_coroutines_dep_emitted_as_version_not_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let sources = vec![
+        make_source_with_external_deps("Player", "", vec![("gdext_coroutines", "0.1")]),
+    ];
+    let config = EmitterConfig::for_test(dir.path().to_path_buf(), "proj");
+    emit(sources, config, "4.6.1").unwrap();
+    let cargo = std::fs::read_to_string(dir.path().join("player").join("Cargo.toml")).unwrap();
+    assert!(
+        cargo.contains("gdext_coroutines = \"0.1\""),
+        "external dep must be emitted as version string, not path; got:\n{cargo}"
+    );
+    assert!(
+        !cargo.contains("gdext_coroutines = { path"),
+        "external dep must NOT be emitted as path dep; got:\n{cargo}"
+    );
+}
+
+#[test]
+fn test_non_coroutine_class_no_gdext_coroutines_in_cargo() {
+    let dir = tempfile::tempdir().unwrap();
+    let sources = vec![make_source("Player", "")];
+    let config = EmitterConfig::for_test(dir.path().to_path_buf(), "proj");
+    emit(sources, config, "4.6.1").unwrap();
+    let cargo = std::fs::read_to_string(dir.path().join("player").join("Cargo.toml")).unwrap();
+    assert!(
+        !cargo.contains("gdext_coroutines"),
+        "non-coroutine class Cargo.toml must not contain gdext_coroutines; got:\n{cargo}"
+    );
+}
+
+#[test]
+fn test_gdext_coroutines_dep_appears_exactly_once() {
+    let dir = tempfile::tempdir().unwrap();
+    // Even if ext_deps has duplicates, emitter must deduplicate
+    let sources = vec![
+        make_source_with_external_deps("Player", "", vec![
+            ("gdext_coroutines", "0.1"),
+            ("gdext_coroutines", "0.1"),
+        ]),
+    ];
+    let config = EmitterConfig::for_test(dir.path().to_path_buf(), "proj");
+    emit(sources, config, "4.6.1").unwrap();
+    let cargo = std::fs::read_to_string(dir.path().join("player").join("Cargo.toml")).unwrap();
+    let count = cargo.matches("gdext_coroutines").count();
+    assert_eq!(
+        count, 1,
+        "gdext_coroutines must appear exactly once in Cargo.toml; got {count}:\n{cargo}"
+    );
+}

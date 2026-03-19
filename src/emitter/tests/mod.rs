@@ -20,6 +20,7 @@ pub(super) fn make_source(class_name: &str, source: &str) -> GeneratedSource {
         source: source.into(),
         imports: vec![],
         crate_deps: vec![],
+        external_crate_deps: vec![],
     }
 }
 
@@ -29,6 +30,7 @@ pub(super) fn make_source_with_imports(class_name: &str, source: &str, imports: 
         source: source.into(),
         imports: imports.into_iter().map(String::from).collect(),
         crate_deps: vec![],
+        external_crate_deps: vec![],
     }
 }
 
@@ -38,6 +40,17 @@ pub(super) fn make_source_with_deps(class_name: &str, source: &str, deps: Vec<&s
         source: source.into(),
         imports: vec![],
         crate_deps: deps.into_iter().map(String::from).collect(),
+        external_crate_deps: vec![],
+    }
+}
+
+pub(super) fn make_source_with_external_deps(class_name: &str, source: &str, ext_deps: Vec<(&str, &str)>) -> GeneratedSource {
+    GeneratedSource {
+        class_name: class_name.into(),
+        source: source.into(),
+        imports: vec![],
+        crate_deps: vec![],
+        external_crate_deps: ext_deps.into_iter().map(|(n, v)| (n.to_string(), v.to_string())).collect(),
     }
 }
 

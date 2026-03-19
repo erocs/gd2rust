@@ -267,7 +267,7 @@ pub fn emit(
         written_files.push(PathBuf::from(format!("{crate_name}/src/lib.rs")));
 
         // Cargo.toml for class crate
-        let class_cargo_content = generate_class_cargo(&crate_name, &src.crate_deps);
+        let class_cargo_content = generate_class_cargo(&crate_name, &src.crate_deps, &src.external_crate_deps);
         let class_cargo_path = crate_dir.join("Cargo.toml");
         write_file(&class_cargo_path, &class_cargo_content).map_err(|e| vec![e])?;
         written_files.push(PathBuf::from(format!("{crate_name}/Cargo.toml")));
@@ -346,7 +346,7 @@ fn generate_gdextension_manifest(compat_version: &str, platforms: &[Platform]) -
     s
 }
 
-fn generate_class_cargo(crate_name: &str, crate_deps: &[String]) -> String {
+fn generate_class_cargo(crate_name: &str, crate_deps: &[String], external_crate_deps: &[(String, String)]) -> String {
     let mut s = String::new();
     s.push_str("[package]\n");
     s.push_str(&format!("name = \"{crate_name}\"\n"));
@@ -359,6 +359,13 @@ fn generate_class_cargo(crate_name: &str, crate_deps: &[String]) -> String {
     for dep in crate_deps {
         let dep_name = dep.to_lowercase();
         s.push_str(&format!("{dep_name} = {{ path = \"../{dep_name}\" }}\n"));
+    }
+    // External version deps (deduplicated by name)
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for (name, version) in external_crate_deps {
+        if seen.insert(name.as_str()) {
+            s.push_str(&format!("{name} = \"{version}\"\n"));
+        }
     }
     s
 }
