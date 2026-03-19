@@ -38,8 +38,32 @@ fn test_export_bool_field_maps_to_bool() {
 
 #[test]
 fn test_onready_field_gets_onready_attribute() {
+    // The implementation emits #[onready] for @onready fields
     let src = full_pipeline("extends Node\n@onready var label: Node = null\n");
-    assert!(src.source.contains("#[init(node =") || src.source.contains("#[onready]"));
+    assert!(
+        src.source.contains("#[onready]"),
+        "expected '#[onready]' attribute for @onready field in source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_export_range_gets_export_attribute() {
+    // @export_range maps to #[export] in the rust_gdext backend
+    let src = full_pipeline("extends Node\n@export_range(0.0, 100.0) var speed: float = 50.0\n");
+    assert!(
+        src.source.contains("#[export]"),
+        "expected '#[export]' for @export_range field in source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_export_enum_gets_export_attribute() {
+    // @export_enum maps to #[export] in the rust_gdext backend
+    let src = full_pipeline("extends Node\n@export_enum(\"A\", \"B\") var mode: int = 0\n");
+    assert!(
+        src.source.contains("#[export]"),
+        "expected '#[export]' for @export_enum field in source:\n{}", src.source
+    );
 }
 
 #[test]

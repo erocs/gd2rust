@@ -49,6 +49,80 @@ fn test_unmapped_free_call_emitted_verbatim() {
     );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Phase 2 built-in calls — end-to-end codegen coverage
+// These verify that each built-in is routed through RustGdextApiMap (not emitted
+// verbatim as the raw GDScript call) across the full lex→parse→infer→generate
+// pipeline. The api_map unit tests cover the exact mapped form; these cover that
+// the full pipeline wires the mapping correctly.
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_push_error_call_mapped_not_verbatim() {
+    let src = full_pipeline(
+        "extends Node\nfunc report():\n    push_error(\"something failed\")\n"
+    );
+    assert!(
+        !src.source.contains("push_error("),
+        "push_error() should be mapped by RustGdextApiMap, not emitted verbatim; source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_abs_call_mapped_not_verbatim() {
+    let src = full_pipeline(
+        "extends Node\nfunc use_abs(x: int):\n    var result = abs(x)\n"
+    );
+    assert!(
+        !src.source.contains("abs(x)"),
+        "abs(x) should be mapped by RustGdextApiMap, not emitted verbatim; source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_min_call_mapped_not_verbatim() {
+    let src = full_pipeline(
+        "extends Node\nfunc use_min(a: int, b: int):\n    var result = min(a, b)\n"
+    );
+    assert!(
+        !src.source.contains("min(a, b)"),
+        "min(a, b) should be mapped by RustGdextApiMap, not emitted verbatim; source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_max_call_mapped_not_verbatim() {
+    let src = full_pipeline(
+        "extends Node\nfunc use_max(a: int, b: int):\n    var result = max(a, b)\n"
+    );
+    assert!(
+        !src.source.contains("max(a, b)"),
+        "max(a, b) should be mapped by RustGdextApiMap, not emitted verbatim; source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_clamp_call_mapped_not_verbatim() {
+    let src = full_pipeline(
+        "extends Node\nfunc use_clamp(x: int, lo: int, hi: int):\n    var result = clamp(x, lo, hi)\n"
+    );
+    assert!(
+        !src.source.contains("clamp(x, lo, hi)"),
+        "clamp() should be mapped by RustGdextApiMap, not emitted verbatim; source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_len_call_mapped_not_verbatim() {
+    let src = full_pipeline(
+        "extends Node\nfunc get_size(items: Array):\n    var n = len(items)\n"
+    );
+    assert!(
+        !src.source.contains("len(items)"),
+        "len() should be mapped by RustGdextApiMap, not emitted verbatim; source:\n{}", src.source
+    );
+}
+
 #[test]
 fn test_unsupported_construct_emits_todo_comment() {
     // Lambda / anonymous function expressions (`func(): ...`) are not supported

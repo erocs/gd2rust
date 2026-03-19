@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+fn test_derive_godot_class_attribute_in_output() {
+    let src = full_pipeline("class_name Player\nextends CharacterBody2D\n");
+    assert!(
+        src.source.contains("#[derive(GodotClass)]"),
+        "expected '#[derive(GodotClass)]' in source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_class_base_attribute_in_output() {
+    let src = full_pipeline("class_name Player\nextends CharacterBody2D\n");
+    assert!(
+        src.source.contains("#[class(base = CharacterBody2D)]"),
+        "expected '#[class(base = CharacterBody2D)]' in source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_base_field_named_base_in_struct() {
+    // gdext requires a field named `base` of type Base<T>
+    let src = full_pipeline("extends Node\n");
+    assert!(
+        src.source.contains("base: Base<Node>"),
+        "expected 'base: Base<Node>' field in source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_no_extends_defaults_to_refcounted() {
+    // When no `extends` is present the base defaults to RefCounted
+    let src = full_pipeline("class_name MyClass\n");
+    assert!(
+        src.source.contains("Base<RefCounted>"),
+        "expected 'Base<RefCounted>' when no extends in source:\n{}", src.source
+    );
+}
+
+#[test]
 fn test_struct_emitted_with_pub_keyword() {
     let src = full_pipeline("class_name Player\nextends CharacterBody2D\n");
     assert!(
