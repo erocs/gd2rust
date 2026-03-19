@@ -3,8 +3,9 @@
 //!
 //! See `docs/api/pipeline.md` for the full API specification.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
-use crate::class_registry::RegistryConfig;
+use crate::class_registry::{ClassRegistry, RegistryConfig};
 use crate::emitter::{EmitOutput, EmitterConfig};
 use crate::shared::Diagnostic;
 use crate::type_map::TypeMap;
@@ -53,8 +54,136 @@ impl Pipeline {
         Pipeline { type_map, api_map }
     }
 
-    pub fn run(&self, _config: PipelineConfig) -> Result<PipelineResult, Vec<Diagnostic>> {
-        todo!("pipeline not yet implemented")
+    pub fn run(&self, config: PipelineConfig) -> Result<PipelineResult, Vec<Diagnostic>> {
+        // Stage 1: Build registry — gate on registry errors.
+        let registry = ClassRegistry::build(config.registry_config.clone())
+            .map_err(|errs| errs.into_iter().map(|e| e.into_diagnostic()).collect::<Vec<_>>())?;
+
+        let godot_version = registry.godot_version().to_string();
+
+        // Determine which files to transpile.
+        let source_files = &config.registry_config.source_files;
+        let transpile_set: HashSet<PathBuf> = if config.transpile_files.is_empty() {
+            source_files.iter().cloned().collect()
+        } else {
+            // Only transpile files that are also in registry source_files (silently ignore others).
+            let registry_set: HashSet<PathBuf> = source_files.iter().cloned().collect();
+            config.transpile_files.iter()
+                .filter(|p| registry_set.contains(*p))
+                .cloned()
+                .collect()
+        };
+
+        // Build the set of class names being transpiled (for codegen crate_deps).
+        let transpile_class_names: HashSet<String> = source_files.iter()
+            .filter(|p| transpile_set.contains(*p))
+            .filter_map(|p| {
+                let src = std::fs::read_to_string(p).ok()?;
+                // Quick scan for `class_name X` declaration.
+                for line in src.lines() {
+                    let trimmed = line.trim();
+                    if let Some(rest) = trimmed.strip_prefix("class_name") {
+                        let name = rest.trim().split_whitespace().next()?.to_string();
+                        return Some(name);
+                    }
+                }
+                // Fallback: use file stem.
+                p.file_stem()?.to_str().map(|s| s.to_string())
+            })
+            .collect();
+
+        // Stage 2–4: For each file to transpile, lex → parse → infer → codegen.
+        let mut generated_sources = Vec::new();
+        let mut all_errors: Vec<Diagnostic> = Vec::new();
+        let mut all_warnings: Vec<Diagnostic> = Vec::new();
+
+        for path in source_files.iter().filter(|p| transpile_set.contains(*p)) {
+            // Read source.
+            let src = match std::fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => {
+                    all_errors.push(Diagnostic::error(
+                        format!("Failed to read '{}': {e}", path.display()),
+                        crate::shared::Span::dummy(),
+                    ));
+                    continue;
+                }
+            };
+
+            // Lex.
+            let (tokens, lex_errors) = crate::lexer::lex(&src, path.clone());
+            for e in lex_errors {
+                all_errors.push(e.into_diagnostic());
+            }
+
+            // Parse.
+            let (ast_file, parse_errors) = crate::parser::parse(&tokens);
+            for e in parse_errors {
+                all_errors.push(e.into_diagnostic());
+            }
+
+            // Type-infer.
+            let infer_result = crate::type_inferrer::infer(ast_file, &registry);
+            for d in infer_result.diagnostics {
+                if d.is_error() {
+                    all_errors.push(d);
+                } else {
+                    all_warnings.push(d);
+                }
+            }
+
+            // Codegen.
+            let (mut gen_src, codegen_errors) = crate::codegen::generate(
+                &infer_result.file,
+                &infer_result.type_env,
+                self.type_map.as_ref(),
+                self.api_map.as_ref(),
+                &transpile_class_names,
+            );
+
+            for e in codegen_errors {
+                let d = e.into_diagnostic();
+                if d.is_error() {
+                    all_errors.push(d);
+                } else {
+                    all_warnings.push(d);
+                }
+            }
+
+            // Fill in class_name from file stem if codegen returned empty.
+            if gen_src.class_name.is_empty() {
+                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    gen_src.class_name = stem.to_string();
+                }
+            }
+
+            generated_sources.push(gen_src);
+        }
+
+        // Gate: if any errors accumulated, abort without writing files.
+        if !all_errors.is_empty() {
+            return Err(all_errors);
+        }
+
+        // Stage 5: Emit.
+        let mut emit_output = crate::emitter::emit(
+            generated_sources,
+            config.emitter_config,
+            &godot_version,
+        ).map_err(|errs| errs.into_iter().map(|e| e.into_diagnostic()).collect::<Vec<_>>())?;
+
+        // Convert written_files from relative to absolute paths so callers can
+        // use them directly (e.g., path.exists() / fs::read_to_string(path)).
+        let base = emit_output.project_dir.clone();
+        emit_output.written_files = emit_output.written_files
+            .into_iter()
+            .map(|p| if p.is_relative() { base.join(&p) } else { p })
+            .collect();
+
+        Ok(PipelineResult {
+            emit_output,
+            warnings: all_warnings,
+        })
     }
 }
 

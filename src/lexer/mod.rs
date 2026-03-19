@@ -177,20 +177,10 @@ impl Lexer {
         self.tokens.push(Spanned::new(token, span));
     }
 
-    fn peek(&self) -> Option<char> {
-        self.chars.get(self.pos).copied()
-    }
-
     fn peek_at(&self, offset: usize) -> Option<char> {
         self.chars.get(self.pos + offset).copied()
     }
 
-    fn advance(&mut self) -> char {
-        let c = self.chars[self.pos];
-        self.pos += 1;
-        self.col += 1;
-        c
-    }
 
     fn tokenize(mut self) -> (Vec<Spanned<Token>>, Vec<LexError>) {
         let mut at_start_of_logical_line = true;

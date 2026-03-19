@@ -354,6 +354,20 @@ impl TypeEnvBuilder {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn push_scope(&mut self) {
+        self.scope_stack.push(HashMap::new());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pop_scope(&mut self) {
+        assert!(
+            !self.scope_stack.is_empty(),
+            "TypeEnvBuilder::pop_scope called with no matching push_scope"
+        );
+        self.scope_stack.pop();
+    }
+
     pub(crate) fn insert_local(&mut self, name: String, ty: InferredType) {
         if let Some(top) = self.scope_stack.last_mut() {
             top.insert(name, ty);
@@ -375,17 +389,6 @@ impl TypeEnvBuilder {
         self.funcs.insert(name, (params, return_ty));
     }
 
-    pub(crate) fn push_scope(&mut self) {
-        self.scope_stack.push(HashMap::new());
-    }
-
-    pub(crate) fn pop_scope(&mut self) {
-        assert!(
-            !self.scope_stack.is_empty(),
-            "TypeEnvBuilder::pop_scope called with no matching push_scope"
-        );
-        self.scope_stack.pop();
-    }
 
     pub(crate) fn build(self) -> TypeEnv {
         let mut locals = self.base_locals;

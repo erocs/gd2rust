@@ -4,10 +4,21 @@
 //! Targets: native Rust GDExtension (.dll / .so / .dylib) for Godot 4.6.1 via the
 //! `gdext` crate.
 
+use std::sync::OnceLock;
 use crate::shared::InferredType;
 use crate::type_map::TypeMap;
 use crate::api_map::{ApiMap, MappedCall};
 use crate::pipeline::Pipeline;
+use crate::class_registry::{ClassRegistry, RegistryConfig};
+
+static BUILTIN_REGISTRY: OnceLock<ClassRegistry> = OnceLock::new();
+
+fn builtin_registry() -> &'static ClassRegistry {
+    BUILTIN_REGISTRY.get_or_init(|| {
+        ClassRegistry::build(RegistryConfig::builtin_only())
+            .expect("embedded Godot API JSON must always parse successfully")
+    })
+}
 
 #[cfg(test)]
 mod tests;
@@ -283,9 +294,19 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // Node self-methods (any Class receiver)
-        if matches!(receiver_type, InferredType::Class(_)) {
-            return map_node_self_method(method, arg_types);
+        // Node self-methods — for Node subclasses, unknown (user-defined) classes, or
+        // the Input singleton (which falls through after its own method check above).
+        if let InferredType::Class(class) = receiver_type {
+            let reg = builtin_registry();
+            // Input always falls through to node self-methods for unrecognised methods.
+            // For any other known built-in, only route if it's a Node subclass.
+            // Unknown classes (user-defined) are assumed to be Node subclasses.
+            let route = class == "Input"
+                || !reg.is_known(class)
+                || reg.is_subclass_of(class, "Node");
+            if route {
+                return map_node_self_method(method, arg_types);
+            }
         }
 
         None

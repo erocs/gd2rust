@@ -1,0 +1,67 @@
+//! Exhaustive unit tests for the `api_map` module.
+//!
+//! Tests are written against the specification in `docs/api/api-map.md`
+//! and are expected to fail to compile until the implementation exists
+//! (TDD / spec-first workflow).
+//!
+//! Split into one file per submodule under `tests/`.
+
+use super::{ApiMap, MappedCall};
+use crate::shared::InferredType;
+use crate::backends::rust_gdext::RustGdextApiMap;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Mock ApiMap — verifies that the trait can be implemented and used generically
+// ─────────────────────────────────────────────────────────────────────────────
+
+struct MockApiMap {
+    free_call_result: Option<MappedCall>,
+    method_call_result: Option<MappedCall>,
+}
+
+impl MockApiMap {
+    fn always_some(expr: &str) -> Self {
+        Self {
+            free_call_result: Some(MappedCall::new(expr)),
+            method_call_result: Some(MappedCall::new(expr)),
+        }
+    }
+
+    fn always_none() -> Self {
+        Self {
+            free_call_result: None,
+            method_call_result: None,
+        }
+    }
+}
+
+impl ApiMap for MockApiMap {
+    fn map_free_call(&self, _name: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+        self.free_call_result.clone()
+    }
+
+    fn map_method_call(
+        &self,
+        _receiver_type: &InferredType,
+        _method: &str,
+        _arg_types: &[InferredType],
+    ) -> Option<MappedCall> {
+        self.method_call_result.clone()
+    }
+}
+
+mod mapped_call;
+mod mock_api_map;
+mod free_print_family;
+mod free_len;
+mod free_range;
+mod free_scalar_math;
+mod free_trig;
+mod free_angle_misc;
+mod free_type_conversion;
+mod free_random;
+mod free_unknown;
+mod method_node_self;
+mod method_input_singleton;
+mod method_unknown;
+mod trait_object_usage;

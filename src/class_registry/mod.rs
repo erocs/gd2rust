@@ -3,6 +3,7 @@
 //!
 //! See `docs/api/class-registry.md` for the full API specification.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use crate::shared::{InferredType, Span, Diagnostic};
 
@@ -11,6 +12,10 @@ mod tests;
 
 #[cfg(test)]
 pub mod test_utils;
+
+// Embedded Godot 4.6.1 extension_api.json — used when builtin_db is None.
+const EMBEDDED_API: &str =
+    include_str!("../../godot-extension-api/extension_api_4.6.1.json");
 
 // ── Entry types ───────────────────────────────────────────────────────────────
 
@@ -137,59 +142,375 @@ impl RegistryError {
 
 #[derive(Debug)]
 pub struct ClassRegistry {
-    _private: (),
+    pub(crate) classes: HashMap<String, ClassEntry>,
+    pub(crate) version: String,
 }
 
 impl ClassRegistry {
-    pub fn build(_config: RegistryConfig) -> Result<ClassRegistry, Vec<RegistryError>> {
-        todo!("ClassRegistry::build not yet implemented")
+    pub fn build(config: RegistryConfig) -> Result<ClassRegistry, Vec<RegistryError>> {
+        let mut errors: Vec<RegistryError> = vec![];
+
+        // ── Load builtin JSON ─────────────────────────────────────────────────
+        let json_str = if let Some(ref path) = config.builtin_db {
+            match std::fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => return Err(vec![RegistryError::DbLoadFailed {
+                    path: path.clone(),
+                    reason: e.to_string(),
+                }]),
+            }
+        } else {
+            EMBEDDED_API.to_string()
+        };
+
+        let db_path = config.builtin_db
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("<embedded>"));
+
+        let (mut classes, version) = match parse_api_json(&json_str) {
+            Ok(r) => r,
+            Err(e) => return Err(vec![RegistryError::DbLoadFailed {
+                path: db_path,
+                reason: e,
+            }]),
+        };
+
+        // ── Scan source files ─────────────────────────────────────────────────
+        for file in &config.source_files {
+            match std::fs::read_to_string(file) {
+                Err(e) => errors.push(RegistryError::ScanFailed {
+                    file: file.clone(),
+                    reason: e.to_string(),
+                }),
+                Ok(content) => {
+                    if let Some(entry) = scan_gd_file(file, &content) {
+                        classes.insert(entry.name.clone(), entry);
+                    }
+                }
+            }
+        }
+
+        // ── Validate bases ────────────────────────────────────────────────────
+        // Collect in a snapshot to avoid borrow conflict
+        let entries: Vec<(String, Option<String>)> = classes
+            .values()
+            .map(|e| (e.name.clone(), e.parent.clone()))
+            .collect();
+
+        for (name, parent) in entries {
+            if let Some(base) = parent {
+                if !classes.contains_key(&base) {
+                    errors.push(RegistryError::UnknownBase {
+                        class_name: name,
+                        base_name: base,
+                        span: None,
+                    });
+                }
+            }
+        }
+
+        if errors.is_empty() {
+            Ok(ClassRegistry { classes, version })
+        } else {
+            Err(errors)
+        }
     }
 
-    pub fn get(&self, _name: &str) -> Option<&ClassEntry> {
-        todo!()
+    /// Internal constructor used by test helpers to build a filtered registry.
+    #[cfg(test)]
+    pub(crate) fn from_map(classes: HashMap<String, ClassEntry>, version: String) -> Self {
+        ClassRegistry { classes, version }
     }
 
-    pub fn is_known(&self, _name: &str) -> bool {
-        todo!()
+    pub fn get(&self, name: &str) -> Option<&ClassEntry> {
+        self.classes.get(name)
     }
 
-    pub fn inheritance_chain(&self, _name: &str) -> Vec<&ClassEntry> {
-        todo!()
+    pub fn is_known(&self, name: &str) -> bool {
+        !name.is_empty() && self.classes.contains_key(name)
     }
 
-    pub fn is_subclass_of(&self, _candidate: &str, _target: &str) -> bool {
-        todo!()
+    pub fn inheritance_chain(&self, name: &str) -> Vec<&ClassEntry> {
+        let mut result = Vec::new();
+        let mut current = name.to_string();
+        let mut seen = HashSet::new();
+        loop {
+            if seen.contains(&current) { break; } // cycle guard
+            seen.insert(current.clone());
+            match self.classes.get(&current) {
+                Some(entry) => {
+                    let parent = entry.parent.clone();
+                    result.push(entry);
+                    match parent {
+                        Some(p) => current = p,
+                        None => break,
+                    }
+                }
+                None => break,
+            }
+        }
+        result
     }
 
-    pub fn resolve_method(&self, _class: &str, _method: &str) -> Option<&MethodEntry> {
-        todo!()
+    pub fn is_subclass_of(&self, candidate: &str, target: &str) -> bool {
+        self.inheritance_chain(candidate)
+            .iter()
+            .any(|e| e.name == target)
     }
 
-    pub fn is_virtual_method(&self, _class: &str, _method: &str) -> bool {
-        todo!()
+    pub fn resolve_method(&self, class: &str, method: &str) -> Option<&MethodEntry> {
+        self.inheritance_chain(class)
+            .into_iter()
+            .find_map(|e| e.methods.iter().find(|m| m.name == method))
     }
 
-    pub fn virtual_trait_name(&self, _class: &str) -> Option<String> {
-        todo!()
+    pub fn is_virtual_method(&self, class: &str, method: &str) -> bool {
+        self.resolve_method(class, method)
+            .map_or(false, |m| m.is_virtual)
     }
 
-    pub fn resolve_property(&self, _class: &str, _prop: &str) -> Option<&PropertyEntry> {
-        todo!()
+    pub fn virtual_trait_name(&self, class: &str) -> Option<String> {
+        if self.is_known(class) {
+            Some(format!("I{class}"))
+        } else {
+            None
+        }
     }
 
-    pub fn resolve_signal(&self, _class: &str, _signal: &str) -> Option<&SignalEntry> {
-        todo!()
+    pub fn resolve_property(&self, class: &str, prop: &str) -> Option<&PropertyEntry> {
+        self.inheritance_chain(class)
+            .into_iter()
+            .find_map(|e| e.properties.iter().find(|p| p.name == prop))
     }
 
-    pub fn class_names(&self) -> impl Iterator<Item = &str> {
-        std::iter::empty()
+    pub fn resolve_signal(&self, class: &str, signal: &str) -> Option<&SignalEntry> {
+        self.inheritance_chain(class)
+            .into_iter()
+            .find_map(|e| e.signals.iter().find(|s| s.name == signal))
     }
 
-    pub fn user_classes(&self) -> impl Iterator<Item = &ClassEntry> {
-        std::iter::empty()
+    pub fn class_names(&self) -> impl Iterator<Item = &str> + '_ {
+        self.classes.keys().map(|s| s.as_str())
+    }
+
+    pub fn user_classes(&self) -> impl Iterator<Item = &ClassEntry> + '_ {
+        self.classes
+            .values()
+            .filter(|e| matches!(e.source, ClassSource::UserDefined { .. }))
     }
 
     pub fn godot_version(&self) -> &str {
-        todo!()
+        &self.version
     }
+}
+
+// ── JSON parsing helpers ──────────────────────────────────────────────────────
+
+/// Returns `true` if any argument of this method has a C-pointer type (`*`).
+fn has_cptr_arg(method: &serde_json::Value) -> bool {
+    method["arguments"]
+        .as_array()
+        .map(|args| {
+            args.iter()
+                .any(|a| a["type"].as_str().unwrap_or("").contains('*'))
+        })
+        .unwrap_or(false)
+}
+
+/// Map a Godot type string from extension_api.json to `InferredType`.
+fn parse_godot_type(type_str: &str) -> InferredType {
+    if let Some(rest) = type_str.strip_prefix("enum::") {
+        return match rest.split_once('.') {
+            Some((class, name)) =>
+                InferredType::Enum { class: Some(class.into()), name: name.into() },
+            None =>
+                InferredType::Enum { class: None, name: rest.into() },
+        };
+    }
+    if let Some(rest) = type_str.strip_prefix("bitfield::") {
+        return match rest.split_once('.') {
+            Some((class, name)) =>
+                InferredType::Bitfield { class: Some(class.into()), name: name.into() },
+            None =>
+                InferredType::Bitfield { class: None, name: rest.into() },
+        };
+    }
+    match type_str {
+        "void" | ""           => InferredType::Void,
+        "bool"                => InferredType::Bool,
+        "int"                 => InferredType::Int,
+        "float"               => InferredType::Float,
+        "String"              => InferredType::GdString,
+        "StringName"          => InferredType::StringName,
+        "NodePath"            => InferredType::NodePath,
+        "Vector2"             => InferredType::Vector2,
+        "Vector2i"            => InferredType::Vector2i,
+        "Vector3"             => InferredType::Vector3,
+        "Vector3i"            => InferredType::Vector3i,
+        "Vector4"             => InferredType::Vector4,
+        "Color"               => InferredType::Color,
+        "Rect2"               => InferredType::Rect2,
+        "Rect2i"              => InferredType::Rect2i,
+        "Transform2D"         => InferredType::Transform2D,
+        "Transform3D"         => InferredType::Transform3D,
+        "Basis"               => InferredType::Basis,
+        "Quaternion"          => InferredType::Quaternion,
+        "Plane"               => InferredType::Plane,
+        "AABB"                => InferredType::Aabb,
+        "Projection"          => InferredType::Projection,
+        "RID"                 => InferredType::Rid,
+        "Callable"            => InferredType::Callable,
+        "Signal"              => InferredType::Signal,
+        "Variant"             => InferredType::Variant,
+        "Array"               => InferredType::UntypedArray,
+        "Dictionary"          => InferredType::Dictionary,
+        "PackedByteArray"     => InferredType::PackedByteArray,
+        "PackedInt32Array"    => InferredType::PackedInt32Array,
+        "PackedInt64Array"    => InferredType::PackedInt64Array,
+        "PackedFloat32Array"  => InferredType::PackedFloat32Array,
+        "PackedFloat64Array"  => InferredType::PackedFloat64Array,
+        "PackedStringArray"   => InferredType::PackedStringArray,
+        "PackedVector2Array"  => InferredType::PackedVector2Array,
+        "PackedVector3Array"  => InferredType::PackedVector3Array,
+        "PackedColorArray"    => InferredType::PackedColorArray,
+        other                 => InferredType::Class(other.to_string()),
+    }
+}
+
+fn parse_params(args: &serde_json::Value) -> Vec<ParamEntry> {
+    args.as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|a| ParamEntry {
+                    name: a["name"].as_str().unwrap_or("").to_string(),
+                    ty: parse_godot_type(a["type"].as_str().unwrap_or("")),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Parse the builtin extension_api.json into a class map and version string.
+fn parse_api_json(
+    json_str: &str,
+) -> Result<(HashMap<String, ClassEntry>, String), String> {
+    let data: serde_json::Value =
+        serde_json::from_str(json_str).map_err(|e| e.to_string())?;
+
+    let version = format!(
+        "{}.{}.{}",
+        data["header"]["version_major"].as_u64().unwrap_or(4),
+        data["header"]["version_minor"].as_u64().unwrap_or(0),
+        data["header"]["version_patch"].as_u64().unwrap_or(0),
+    );
+
+    // Build singleton set
+    let singletons: HashSet<String> = data["singletons"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|s| s["name"].as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut classes: HashMap<String, ClassEntry> = HashMap::new();
+
+    let empty_arr = serde_json::Value::Array(vec![]);
+
+    for cls in data["classes"].as_array().unwrap_or(&vec![]) {
+        let name = match cls["name"].as_str() {
+            Some(n) if !n.is_empty() => n.to_string(),
+            _ => continue,
+        };
+
+        let parent = cls["inherits"].as_str().map(String::from);
+        let is_singleton = singletons.contains(&name);
+
+        // Methods — filter out C-pointer ones
+        let methods: Vec<MethodEntry> = cls["methods"]
+            .as_array()
+            .unwrap_or(&vec![])
+            .iter()
+            .filter(|m| !has_cptr_arg(m))
+            .map(|m| {
+                let return_type = m["return_value"]["type"]
+                    .as_str()
+                    .map(parse_godot_type)
+                    .unwrap_or(InferredType::Void);
+                MethodEntry {
+                    name: m["name"].as_str().unwrap_or("").to_string(),
+                    params: parse_params(&m["arguments"]),
+                    return_type,
+                    is_virtual: m["is_virtual"].as_bool().unwrap_or(false),
+                    is_required: m["is_required"].as_bool().unwrap_or(false),
+                    is_static: m["is_static"].as_bool().unwrap_or(false),
+                }
+            })
+            .collect();
+
+        // Properties
+        let properties: Vec<PropertyEntry> = cls["properties"]
+            .as_array()
+            .unwrap_or(&vec![])
+            .iter()
+            .map(|p| PropertyEntry {
+                name: p["name"].as_str().unwrap_or("").to_string(),
+                ty: parse_godot_type(p["type"].as_str().unwrap_or("")),
+                is_readonly: p.get("setter")
+                    .map_or(true, |s| s.as_str().map_or(true, |s| s.is_empty())),
+            })
+            .collect();
+
+        // Signals
+        let signals: Vec<SignalEntry> = cls["signals"]
+            .as_array()
+            .unwrap_or(&vec![])
+            .iter()
+            .map(|s| SignalEntry {
+                name: s["name"].as_str().unwrap_or("").to_string(),
+                params: parse_params(s.get("arguments").unwrap_or(&empty_arr)),
+            })
+            .collect();
+
+        classes.insert(name.clone(), ClassEntry {
+            name,
+            parent,
+            methods,
+            properties,
+            signals,
+            source: ClassSource::Builtin,
+            is_singleton,
+        });
+    }
+
+    Ok((classes, version))
+}
+
+/// Minimal GDScript scanner: extract `class_name` and `extends` from a .gd file.
+fn scan_gd_file(file: &PathBuf, content: &str) -> Option<ClassEntry> {
+    let mut class_name: Option<String> = None;
+    let mut extends: Option<String> = None;
+
+    for line in content.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("class_name") {
+            let name = rest.split_whitespace().next()?.to_string();
+            class_name = Some(name);
+        } else if let Some(rest) = line.strip_prefix("extends") {
+            let base = rest.split_whitespace().next()?.to_string();
+            extends = Some(base);
+        }
+    }
+
+    let name = class_name?;
+    Some(ClassEntry {
+        name: name.clone(),
+        parent: extends,
+        methods: vec![],
+        properties: vec![],
+        signals: vec![],
+        source: ClassSource::UserDefined { file: file.clone() },
+        is_singleton: false,
+    })
 }

@@ -294,6 +294,12 @@ impl<'a> Parser<'a> {
     fn parse_class_var(&mut self, annotations: Vec<Annotation>, span: Span) -> ClassVar {
         self.advance(); // consume 'var'
         let name = self.parse_ident().unwrap_or_else(|| Spanned::dummy(String::new()));
+        // Walrus-style inferred assignment: var x := expr
+        if self.eat(&Token::ColonEq) {
+            let default_value = Some(self.parse_expr());
+            self.consume_newline();
+            return ClassVar { span, name, type_hint: None, default_value, annotations, inferred_type: None };
+        }
         let type_hint = if self.eat(&Token::Colon) { Some(self.parse_type_expr()) } else { None };
         let default_value = if self.eat(&Token::Eq) { Some(self.parse_expr()) } else { None };
         self.consume_newline();
@@ -739,6 +745,17 @@ impl<'a> Parser<'a> {
         match self.peek().clone() {
             Token::Ident(n) if n == "_" => { self.advance(); MatchPattern::Wildcard }
             Token::DotDot => { self.advance(); MatchPattern::Rest }
+            Token::Var => {
+                // var-keyword binding pattern: `var name`
+                self.advance(); // consume 'var'
+                let ident_span = self.current_span();
+                if let Token::Ident(n) = self.peek().clone() {
+                    self.advance();
+                    MatchPattern::Binding { name: Spanned::new(n, ident_span), inferred_type: None }
+                } else {
+                    MatchPattern::Wildcard
+                }
+            }
             Token::LBracket => {
                 self.advance();
                 let mut elems = Vec::new();
@@ -779,7 +796,9 @@ impl<'a> Parser<'a> {
                     MatchPattern::Binding { name: Spanned::new(name, ident_span), inferred_type: None }
                 }
             }
-            _ => MatchPattern::Wildcard,
+            // Unrecognised token — advance past it to avoid infinite loops in the
+            // match-arm parsing loop (which runs until Dedent/Eof, not on token type).
+            _ => { self.advance(); MatchPattern::Wildcard }
         }
     }
 

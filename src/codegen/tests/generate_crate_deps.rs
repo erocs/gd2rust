@@ -1,0 +1,135 @@
+use super::*;
+
+#[test]
+fn test_crate_deps_empty_for_builtin_types_only() {
+    let src = full_pipeline("extends Node\nvar speed: float\n");
+    assert!(src.crate_deps.is_empty());
+}
+
+#[test]
+fn test_crate_deps_populated_for_user_class_field_in_transpile_set() {
+    let config = RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+    ]);
+    let registry = ClassRegistry::build(config).unwrap();
+    let (tokens, _) = lex("extends Node\nvar target: Enemy\n", PathBuf::from("test.gd"));
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    let transpile_names = HashSet::from(["Enemy".to_string()]);
+    let (src, errors) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    );
+    assert!(!errors.iter().any(|e| e.is_fatal()));
+    assert!(src.crate_deps.contains(&"Enemy".to_string()));
+}
+
+#[test]
+fn test_crate_deps_excludes_user_class_not_in_transpile_set() {
+    // Enemy exists as a user class but is NOT in transpile_names — must be excluded from deps
+    let config = RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+    ]);
+    let registry = ClassRegistry::build(config).unwrap();
+    let (tokens, _) = lex("extends Node\nvar target: Enemy\n", PathBuf::from("test.gd"));
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    let transpile_names: HashSet<String> = HashSet::new(); // Enemy NOT in set
+    let (src, _errors) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    );
+    assert!(!src.crate_deps.contains(&"Enemy".to_string()));
+}
+
+#[test]
+fn test_crate_deps_no_duplicates() {
+    // Even if a class is referenced multiple times, it appears only once in crate_deps
+    let config = RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+    ]);
+    let registry = ClassRegistry::build(config).unwrap();
+    let source = "extends Node\nvar target1: Enemy\nvar target2: Enemy\n";
+    let (tokens, _) = lex(source, PathBuf::from("test.gd"));
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    let transpile_names = HashSet::from(["Enemy".to_string()]);
+    let (src, errors) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    );
+    assert!(!errors.iter().any(|e| e.is_fatal()));
+    let enemy_count = src.crate_deps.iter().filter(|d| d.as_str() == "Enemy").count();
+    assert_eq!(enemy_count, 1, "Enemy should appear exactly once in crate_deps");
+}
+
+// NOTE: The following two tests document *future* behaviour. Per the phase 1 spec,
+// crate_deps is populated from field types only. These tests are marked #[ignore]
+// and should be un-ignored when the implementation is extended to scan method signatures.
+
+#[test]
+#[ignore = "phase 1 only scans field types; un-ignore when method params are included"]
+fn test_crate_deps_populated_from_method_param_type() {
+    // func foo(enemy: Enemy) — Enemy in transpile_names → should appear in crate_deps
+    let config = RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+    ]);
+    let registry = ClassRegistry::build(config).unwrap();
+    let (tokens, _) = lex(
+        "extends Node\nfunc foo(enemy: Enemy) -> void:\n    pass\n",
+        PathBuf::from("test.gd"),
+    );
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    let transpile_names = HashSet::from(["Enemy".to_string()]);
+    let (src, errors) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    );
+    assert!(!errors.iter().any(|e| e.is_fatal()));
+    assert!(
+        src.crate_deps.contains(&"Enemy".to_string()),
+        "Enemy used as param type should be in crate_deps"
+    );
+}
+
+#[test]
+#[ignore = "phase 1 only scans field types; un-ignore when return types are included"]
+fn test_crate_deps_populated_from_method_return_type() {
+    // func get_enemy() -> Enemy — Enemy in transpile_names → should appear in crate_deps
+    let config = RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+    ]);
+    let registry = ClassRegistry::build(config).unwrap();
+    let (tokens, _) = lex(
+        "extends Node\nfunc get_enemy() -> Enemy:\n    pass\n",
+        PathBuf::from("test.gd"),
+    );
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    let transpile_names = HashSet::from(["Enemy".to_string()]);
+    let (src, errors) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    );
+    assert!(!errors.iter().any(|e| e.is_fatal()));
+    assert!(
+        src.crate_deps.contains(&"Enemy".to_string()),
+        "Enemy used as return type should be in crate_deps"
+    );
+}

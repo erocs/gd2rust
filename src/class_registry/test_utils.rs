@@ -2,16 +2,39 @@
 //!
 //! Available under `#[cfg(test)]` only — never compiled into release builds.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use super::{ClassEntry, ClassRegistry, ClassSource, MethodEntry, RegistryConfig};
 use crate::shared::InferredType;
 
-/// Build a minimal [`ClassRegistry`] containing only the named built-in classes.
+/// Build a minimal [`ClassRegistry`] containing only the named built-in classes
+/// (plus their complete ancestry chains, so inheritance queries work).
 ///
 /// Panics if any named class is not present in the bundled extension_api.json.
 pub fn registry_with(class_names: &[&str]) -> ClassRegistry {
-    let _ = class_names; // used once implementation exists; for now delegate to builtin_only
-    ClassRegistry::build(RegistryConfig::builtin_only()).unwrap()
+    // Build the full builtin registry first
+    let full = ClassRegistry::build(RegistryConfig::builtin_only())
+        .expect("embedded extension_api.json should always parse");
+
+    if class_names.is_empty() {
+        return ClassRegistry::from_map(HashMap::new(), full.version.clone());
+    }
+
+    // Collect all needed class names (requested + full ancestry of each)
+    let mut needed: HashSet<String> = HashSet::new();
+    for &name in class_names {
+        for entry in full.inheritance_chain(name) {
+            needed.insert(entry.name.clone());
+        }
+    }
+
+    // Build a subset map from the full registry
+    let subset: HashMap<String, ClassEntry> = needed
+        .iter()
+        .filter_map(|n| full.classes.get(n).map(|e| (n.clone(), e.clone())))
+        .collect();
+
+    ClassRegistry::from_map(subset, full.version.clone())
 }
 
 /// Build a [`ClassEntry`] for unit tests.
