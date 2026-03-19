@@ -80,3 +80,6 @@ mod for_loop_tests;
 mod assign_tests;
 mod return_stmt_tests;
 mod match_arm_tests;
+
+// ── Phase 3 tests ─────────────────────────────────────────────────────────────
+mod infer_tool_static;

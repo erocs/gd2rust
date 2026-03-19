@@ -223,13 +223,19 @@ impl<'a> Generator<'a> {
         let has_any_methods = !virtual_methods.is_empty()
             || !public_methods.is_empty()
             || !private_methods.is_empty();
-        if !virtual_methods.is_empty() || !has_any_methods {
+        let fields_with_defaults: bool = fields.iter().any(|f| f.default_value.is_some());
+        if !virtual_methods.is_empty() || !has_any_methods || fields_with_defaults {
             let trait_name = virtual_methods
                 .first()
                 .and_then(|f| f.virtual_trait.as_deref())
                 .unwrap_or(&format!("I{base}"))
                 .to_string();
             out.push_str(&format!("\nimpl {trait_name} for {struct_name} {{\n"));
+            // fn init() — emit when any field has a default value
+            if fields_with_defaults {
+                let init_str = self.gen_init(base, &fields);
+                out.push_str(&init_str);
+            }
             // Collect method strings first to avoid borrow issues
             let method_strs: Vec<String> = virtual_methods
                 .iter()
@@ -340,6 +346,24 @@ impl<'a> Generator<'a> {
         out
     }
 
+    // ── Init codegen ───────────────────────────────────────────────────────────
+
+    fn gen_init(&mut self, base: &str, fields: &[&ClassVar]) -> String {
+        let mut out = format!("    fn init(base: Base<{base}>) -> Self {{\n        Self {{\n            base,\n");
+        for field in fields {
+            let value = match &field.default_value {
+                Some(e) => {
+                    let e = e.clone();
+                    self.gen_expr(&e)
+                }
+                None => "Default::default()".to_string(),
+            };
+            out.push_str(&format!("            {}: {value},\n", field.name.value));
+        }
+        out.push_str("        }\n    }\n");
+        out
+    }
+
     // ── Signal codegen ─────────────────────────────────────────────────────────
 
     fn gen_signal(&mut self, signal: &Signal) -> String {
@@ -377,7 +401,10 @@ impl<'a> Generator<'a> {
         }
         for p in &func.params {
             let rust_type = match &p.inferred_type {
-                Some(t) => self.type_map.map_type(t),
+                Some(t) => {
+                    self.track_class_dep(t);
+                    self.type_map.map_type(t)
+                }
                 None => match &p.type_hint {
                     Some(th) => self.map_type_name(th.name()),
                     None => "Variant".to_string(),
@@ -388,10 +415,11 @@ impl<'a> Generator<'a> {
         parts.join(", ")
     }
 
-    fn method_return(&self, func: &Func) -> String {
+    fn method_return(&mut self, func: &Func) -> String {
         match &func.inferred_return_type {
             Some(InferredType::Void) | None => String::new(),
             Some(t) => {
+                self.track_class_dep(t);
                 let s = self.type_map.map_type(t);
                 if s.is_empty() { String::new() } else { format!(" -> {s}") }
             }
@@ -494,19 +522,67 @@ impl<'a> Generator<'a> {
             }
             StmtKind::If(if_stmt) => {
                 let cond = self.gen_expr(&if_stmt.condition);
-                format!("if {cond} {{ /* ... */ }}")
+                let then_stmts: Vec<Stmt> = if_stmt.then_body.clone();
+                let elif_branches: Vec<_> = if_stmt.elif_branches.clone();
+                let else_body: Option<Vec<Stmt>> = if_stmt.else_body.clone();
+                let then_block = self.gen_body(&then_stmts);
+                let mut out = format!("if {cond} {then_block}");
+                for elif in &elif_branches {
+                    let elif_cond = self.gen_expr(&elif.condition);
+                    let elif_stmts: Vec<Stmt> = elif.body.clone();
+                    let elif_block = self.gen_body(&elif_stmts);
+                    out.push_str(&format!(" else if {elif_cond} {elif_block}"));
+                }
+                if let Some(else_stmts) = else_body {
+                    let else_block = self.gen_body(&else_stmts);
+                    out.push_str(&format!(" else {else_block}"));
+                }
+                out
             }
             StmtKind::For(for_stmt) => {
                 let iter = self.gen_expr(&for_stmt.iterable);
-                format!("for {} in {iter} {{ /* ... */ }}", for_stmt.variable.value)
+                let var = for_stmt.variable.value.clone();
+                let body_stmts: Vec<Stmt> = for_stmt.body.clone();
+                let body_block = self.gen_body(&body_stmts);
+                format!("for {var} in {iter} {body_block}")
             }
             StmtKind::While(while_stmt) => {
                 let cond = self.gen_expr(&while_stmt.condition);
-                format!("while {cond} {{ /* ... */ }}")
+                let body_stmts: Vec<Stmt> = while_stmt.body.clone();
+                let body_block = self.gen_body(&body_stmts);
+                format!("while {cond} {body_block}")
             }
             StmtKind::Match(_) => {
                 "// TODO: match statement not yet supported".to_string()
             }
+        }
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────────────────
+
+    /// Track a user-class type as a crate dependency if it's in the transpile set.
+    fn track_class_dep(&mut self, ty: &InferredType) {
+        if let InferredType::Class(name) = ty {
+            if self.transpile_names.contains(name) {
+                self.crate_deps.insert(name.clone());
+            }
+        }
+    }
+
+    /// Emit a sequence of statements as an inline block `{ s1; s2; ... }`.
+    fn gen_body(&mut self, stmts: &[Stmt]) -> String {
+        if stmts.is_empty() {
+            return "{}".to_string();
+        }
+        let parts: Vec<String> = stmts
+            .iter()
+            .map(|s| self.gen_stmt(s))
+            .filter(|s| !s.is_empty())
+            .collect();
+        if parts.is_empty() {
+            "{}".to_string()
+        } else {
+            format!("{{ {} }}", parts.join("; "))
         }
     }
 

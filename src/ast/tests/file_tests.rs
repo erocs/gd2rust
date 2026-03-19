@@ -61,3 +61,31 @@ fn test_file_debug_clone_eq() {
     assert_eq!(f, c);
     let _ = format!("{f:?}");
 }
+
+// ── Phase 3 tests ─────────────────────────────────────────────────────────────
+
+#[test]
+fn test_file_has_is_tool_field() {
+    // is_tool must default to false (non-tool classes are the common case).
+    // This test will fail to compile until `pub is_tool: bool` is added to `ast::File`.
+    let f = File {
+        span: sp(),
+        class_name: None,
+        extends: None,
+        items: vec![],
+        is_tool: false,
+    };
+    assert!(!f.is_tool, "expected is_tool to default to false");
+}
+
+#[test]
+fn test_file_is_tool_can_be_true() {
+    let f = File {
+        span: sp(),
+        class_name: None,
+        extends: None,
+        items: vec![],
+        is_tool: true,
+    };
+    assert!(f.is_tool, "expected is_tool to be settable to true");
+}

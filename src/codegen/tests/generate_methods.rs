@@ -181,3 +181,19 @@ fn test_combined_virtual_public_private_methods() {
     assert!(src.source.contains("fn _my_helper(") || src.source.contains("fn my_helper("),
         "private helper fn missing");
 }
+
+// ── Phase 3 tests ─────────────────────────────────────────────────────────────
+
+#[test]
+fn test_virtual_method_no_func_attribute() {
+    // Virtual methods live in `impl ITrait for Struct` — they must NOT have
+    // `#[func]`.  The existing `test_virtual_method_not_in_godot_api_impl_block`
+    // only checks for `#[func]\n    pub fn ready` (with `pub`) but codegen emits
+    // `fn ready` (no `pub`), so that test does not catch the bug.
+    // This test specifically checks for `#[func]\n    fn ready(` (no pub).
+    let src = full_pipeline("extends Node2D\nfunc _ready():\n    pass\n");
+    assert!(
+        !src.source.contains("#[func]\n    fn ready("),
+        "virtual method must not have #[func]; got:\n{}", src.source
+    );
+}

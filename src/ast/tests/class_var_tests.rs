@@ -110,3 +110,35 @@ fn test_class_var_debug_clone_eq() {
     assert_eq!(cv, c);
     let _ = format!("{cv:?}");
 }
+
+// ── Phase 3 tests ─────────────────────────────────────────────────────────────
+
+#[test]
+fn test_classvar_has_is_static_field() {
+    // is_static must default to false (static vars are uncommon).
+    // This test will fail to compile until `pub is_static: bool` is added to `ast::ClassVar`.
+    let cv = ClassVar {
+        span: sp(),
+        name: spd("count".to_string()),
+        type_hint: None,
+        default_value: None,
+        annotations: vec![],
+        inferred_type: None,
+        is_static: false,
+    };
+    assert!(!cv.is_static, "expected is_static to default to false");
+}
+
+#[test]
+fn test_classvar_is_static_can_be_true() {
+    let cv = ClassVar {
+        span: sp(),
+        name: spd("counter".to_string()),
+        type_hint: None,
+        default_value: None,
+        annotations: vec![],
+        inferred_type: None,
+        is_static: true,
+    };
+    assert!(cv.is_static, "expected is_static to be settable to true");
+}

@@ -92,3 +92,7 @@ mod span_tests;
 mod item_accessor_tests;
 mod error_recovery_tests;
 mod integration_tests;
+
+// ── Phase 3 tests ─────────────────────────────────────────────────────────────
+mod parse_tool_annotation;
+mod parse_static_var;

@@ -402,3 +402,43 @@ fn test_player_fixture_typed_params() {
         "take_damage signature must contain typed 'amount' parameter; sig: {sig:?}"
     );
 }
+
+// ── Phase 3 integration smoke tests ──────────────────────────────────────────
+
+fn run_fixture(fixture_path: &str) -> (tempfile::TempDir, crate::pipeline::PipelineResult) {
+    let dir = tempfile::tempdir().unwrap();
+    let config = PipelineConfig {
+        registry_config: RegistryConfig::with_sources(vec![
+            PathBuf::from(fixture_path),
+        ]),
+        transpile_files: vec![],
+        emitter_config: EmitterConfig::for_test(dir.path().to_path_buf(), "game"),
+    };
+    let result = rust_gdext_pipeline().run(config).unwrap();
+    (dir, result)
+}
+
+#[test]
+fn test_tool_class_pipeline_runs() {
+    let (_dir, _result) = run_fixture("tests/fixtures/tool_class.gd");
+}
+
+#[test]
+fn test_onready_class_pipeline_runs() {
+    let (_dir, _result) = run_fixture("tests/fixtures/onready_class.gd");
+}
+
+#[test]
+fn test_match_class_pipeline_runs() {
+    let (_dir, _result) = run_fixture("tests/fixtures/match_class.gd");
+}
+
+#[test]
+fn test_inner_class_pipeline_runs() {
+    let (_dir, _result) = run_fixture("tests/fixtures/inner_class.gd");
+}
+
+#[test]
+fn test_static_var_class_pipeline_runs() {
+    let (_dir, _result) = run_fixture("tests/fixtures/static_var_class.gd");
+}

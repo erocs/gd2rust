@@ -72,12 +72,10 @@ fn test_crate_deps_no_duplicates() {
     assert_eq!(enemy_count, 1, "Enemy should appear exactly once in crate_deps");
 }
 
-// NOTE: The following two tests document *future* behaviour. Per the phase 1 spec,
-// crate_deps is populated from field types only. These tests are marked #[ignore]
-// and should be un-ignored when the implementation is extended to scan method signatures.
+// Method-signature dep scanning is fully implemented in Phase 2.
+// The following tests are active (no #[ignore]).
 
 #[test]
-#[ignore = "phase 1 only scans field types; un-ignore when method params are included"]
 fn test_crate_deps_populated_from_method_param_type() {
     // func foo(enemy: Enemy) — Enemy in transpile_names → should appear in crate_deps
     let config = RegistryConfig::with_sources(vec![
@@ -106,7 +104,6 @@ fn test_crate_deps_populated_from_method_param_type() {
 }
 
 #[test]
-#[ignore = "phase 1 only scans field types; un-ignore when return types are included"]
 fn test_crate_deps_populated_from_method_return_type() {
     // func get_enemy() -> Enemy — Enemy in transpile_names → should appear in crate_deps
     let config = RegistryConfig::with_sources(vec![
@@ -132,4 +129,136 @@ fn test_crate_deps_populated_from_method_return_type() {
         src.crate_deps.contains(&"Enemy".to_string()),
         "Enemy used as return type should be in crate_deps"
     );
+}
+
+// ── Multiple params / combined field + method sources ─────────────────────────
+
+#[test]
+fn test_crate_deps_from_multiple_method_params() {
+    let config = RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+        PathBuf::from("tests/fixtures/player.gd"),
+    ]);
+    let registry = ClassRegistry::build(config).unwrap();
+    let (tokens, _) = lex(
+        "extends Node\nfunc foo(e: Enemy, p: Player) -> void:\n    pass\n",
+        PathBuf::from("test.gd"),
+    );
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    let transpile_names = HashSet::from(["Enemy".to_string(), "Player".to_string()]);
+    let (src, errors) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    );
+    assert!(!errors.iter().any(|e| e.is_fatal()));
+    assert!(src.crate_deps.contains(&"Enemy".to_string()), "Enemy should be in crate_deps");
+    assert!(src.crate_deps.contains(&"Player".to_string()), "Player should be in crate_deps");
+    let enemy_count = src.crate_deps.iter().filter(|d| d.as_str() == "Enemy").count();
+    let player_count = src.crate_deps.iter().filter(|d| d.as_str() == "Player").count();
+    assert_eq!(enemy_count, 1, "Enemy should appear exactly once");
+    assert_eq!(player_count, 1, "Player should appear exactly once");
+}
+
+#[test]
+fn test_crate_deps_param_not_in_transpile_set_excluded() {
+    let config = RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+    ]);
+    let registry = ClassRegistry::build(config).unwrap();
+    let (tokens, _) = lex(
+        "extends Node\nfunc foo(e: Enemy) -> void:\n    pass\n",
+        PathBuf::from("test.gd"),
+    );
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    let transpile_names: HashSet<String> = HashSet::new();
+    let (src, _errors) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    );
+    assert!(!src.crate_deps.contains(&"Enemy".to_string()), "Enemy not in transpile_names must be excluded");
+}
+
+#[test]
+fn test_crate_deps_return_type_not_in_transpile_set_excluded() {
+    let config = RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+    ]);
+    let registry = ClassRegistry::build(config).unwrap();
+    let (tokens, _) = lex(
+        "extends Node\nfunc get_enemy() -> Enemy:\n    pass\n",
+        PathBuf::from("test.gd"),
+    );
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    let transpile_names: HashSet<String> = HashSet::new();
+    let (src, _errors) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    );
+    assert!(!src.crate_deps.contains(&"Enemy".to_string()), "Enemy not in transpile_names must be excluded");
+}
+
+#[test]
+fn test_crate_deps_field_and_method_param_combined() {
+    let config = RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+        PathBuf::from("tests/fixtures/player.gd"),
+    ]);
+    let registry = ClassRegistry::build(config).unwrap();
+    let source = "extends Node\nvar target: Enemy\nfunc process(p: Player) -> void:\n    pass\n";
+    let (tokens, _) = lex(source, PathBuf::from("test.gd"));
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    let transpile_names = HashSet::from(["Enemy".to_string(), "Player".to_string()]);
+    let (src, errors) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    );
+    assert!(!errors.iter().any(|e| e.is_fatal()));
+    assert!(src.crate_deps.contains(&"Enemy".to_string()), "Enemy should be in crate_deps");
+    assert!(src.crate_deps.contains(&"Player".to_string()), "Player should be in crate_deps");
+    let enemy_count = src.crate_deps.iter().filter(|d| d.as_str() == "Enemy").count();
+    let player_count = src.crate_deps.iter().filter(|d| d.as_str() == "Player").count();
+    assert_eq!(enemy_count, 1, "Enemy should appear exactly once");
+    assert_eq!(player_count, 1, "Player should appear exactly once");
+}
+
+#[test]
+fn test_crate_deps_param_and_return_same_class_no_duplicate() {
+    let config = RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+    ]);
+    let registry = ClassRegistry::build(config).unwrap();
+    let (tokens, _) = lex(
+        "extends Node\nfunc round_trip(e: Enemy) -> Enemy:\n    pass\n",
+        PathBuf::from("test.gd"),
+    );
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    let transpile_names = HashSet::from(["Enemy".to_string()]);
+    let (src, errors) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    );
+    assert!(!errors.iter().any(|e| e.is_fatal()));
+    assert!(src.crate_deps.contains(&"Enemy".to_string()), "Enemy should be in crate_deps");
+    let enemy_count = src.crate_deps.iter().filter(|d| d.as_str() == "Enemy").count();
+    assert_eq!(enemy_count, 1, "Enemy should appear exactly once even with param and return type");
 }

@@ -68,3 +68,11 @@ mod generate_crate_deps;
 mod generate_errors;
 mod generate_statements;
 mod generate_control_flow;
+
+// ── Phase 3 tests ─────────────────────────────────────────────────────────────
+mod generate_tool;
+mod generate_onready;
+mod generate_match;
+mod generate_inner_class;
+mod generate_static_var;
+mod generate_signal_emission;

@@ -32,3 +32,6 @@ mod rust_gdext_api_map_method_calls;
 mod rust_gdext_pipeline_fn;
 mod backend_consistency;
 mod integration;
+
+// ── Phase 3 tests ─────────────────────────────────────────────────────────────
+mod rust_gdext_api_map_signal_ops;
