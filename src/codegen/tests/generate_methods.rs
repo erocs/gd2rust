@@ -182,6 +182,42 @@ fn test_combined_virtual_public_private_methods() {
         "private helper fn missing");
 }
 
+// ── Phase 5 tests: super calls ─────────────────────────────────────────────────
+
+#[test]
+fn test_super_call_emits_base_mut() {
+    let src = full_pipeline(
+        "extends Node\nfunc _ready():\n    super._ready()\n"
+    );
+    assert!(
+        src.source.contains("self.base_mut()"),
+        "expected 'self.base_mut()' in source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_super_call_does_not_emit_literal_super() {
+    let src = full_pipeline(
+        "extends Node\nfunc _ready():\n    super._ready()\n"
+    );
+    // Should not emit 'super._ready()' verbatim
+    assert!(
+        !src.source.contains("super._ready"),
+        "expected no 'super._ready' in source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_super_call_emits_method_name() {
+    let src = full_pipeline(
+        "extends Node\nfunc _ready():\n    super._ready()\n"
+    );
+    assert!(
+        src.source.contains("ready()"),
+        "expected '_ready' method name in super call in source:\n{}", src.source
+    );
+}
+
 // ── Phase 3 tests ─────────────────────────────────────────────────────────────
 
 #[test]

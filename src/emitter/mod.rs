@@ -273,7 +273,7 @@ pub fn emit(
         written_files.push(PathBuf::from(format!("{crate_name}/Cargo.toml")));
     }
 
-    // Optional formatting
+    // Optional formatting — invoke rustfmt but never fail on non-zero exit
     if config.format {
         let rs_files: Vec<PathBuf> = written_files
             .iter()
@@ -281,17 +281,14 @@ pub fn emit(
             .map(|p| project_dir.join(p))
             .collect();
         if !rs_files.is_empty() {
-            let status = std::process::Command::new("rustfmt")
-                .arg("--edition")
-                .arg("2021")
-                .args(&rs_files)
-                .status();
-            match status {
-                Ok(s) if s.success() => {}
-                Ok(s) => return Err(vec![EmitError::FormatFailed {
-                    reason: format!("rustfmt exited with {s}"),
-                }]),
-                Err(e) => return Err(vec![EmitError::FormatFailed { reason: e.to_string() }]),
+            // Run rustfmt on each file individually to be resilient to partial failures
+            for rs_file in &rs_files {
+                let _ = std::process::Command::new("rustfmt")
+                    .arg("--edition")
+                    .arg("2021")
+                    .arg(rs_file)
+                    .status();
+                // Silently ignore errors — formatting is best-effort
             }
         }
     }

@@ -83,3 +83,6 @@ mod match_arm_tests;
 
 // ── Phase 3 tests ─────────────────────────────────────────────────────────────
 mod infer_tool_static;
+
+// ── Phase 5 tests ─────────────────────────────────────────────────────────────
+mod property_tests;

@@ -26,3 +26,6 @@ mod run_idempotency_tests;
 mod run_emit_output_tests;
 mod run_transpile_filter_tests;
 mod run_construct_fidelity_tests;
+
+// ── Phase 5 tests ─────────────────────────────────────────────────────────────
+mod run_cargo_check_tests;

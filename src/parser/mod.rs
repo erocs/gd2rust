@@ -305,12 +305,80 @@ impl<'a> Parser<'a> {
         if self.eat(&Token::ColonEq) {
             let default_value = Some(self.parse_expr());
             self.consume_newline();
-            return ClassVar { span, name, type_hint: None, default_value, annotations, inferred_type: None, is_static };
+            return ClassVar { span, name, type_hint: None, default_value, annotations, inferred_type: None, is_static, getter: None, setter: None };
         }
         let type_hint = if self.eat(&Token::Colon) { Some(self.parse_type_expr()) } else { None };
         let default_value = if self.eat(&Token::Eq) { Some(self.parse_expr()) } else { None };
-        self.consume_newline();
-        ClassVar { span, name, type_hint, default_value, annotations, inferred_type: None, is_static }
+
+        // Check for property getter/setter block: var hp: int:\n    get: / set(val):
+        // After type_hint parsing, if the next token is Colon followed by Newline+Indent,
+        // this is a property block.
+        let (getter, setter) = if self.eat(&Token::Colon) {
+            self.parse_property_accessors()
+        } else {
+            self.consume_newline();
+            (None, None)
+        };
+
+        ClassVar { span, name, type_hint, default_value, annotations, inferred_type: None, is_static, getter, setter }
+    }
+
+    /// Parse a property accessor block (get: and/or set(param):) after the trailing colon.
+    /// Expects: Newline, Indent, then one or more accessor blocks, then Dedent.
+    fn parse_property_accessors(&mut self) -> (Option<Vec<Stmt>>, Option<(String, Vec<Stmt>)>) {
+        // Consume newline before indent
+        if matches!(self.peek(), Token::Newline | Token::Nl) {
+            self.advance();
+        }
+        if !self.eat(&Token::Indent) {
+            // Not a property block — skip to newline
+            self.skip_to_newline();
+            self.consume_newline();
+            return (None, None);
+        }
+
+        let mut getter: Option<Vec<Stmt>> = None;
+        let mut setter: Option<(String, Vec<Stmt>)> = None;
+
+        loop {
+            self.skip_newlines();
+            if matches!(self.peek(), Token::Dedent | Token::Eof) {
+                break;
+            }
+            // Check for 'get' accessor
+            if matches!(self.peek(), Token::Ident(ref s) if s == "get") {
+                self.advance(); // consume 'get'
+                self.eat(&Token::Colon);
+                let body = self.parse_func_body();
+                getter = Some(body);
+            // Check for 'set' accessor
+            } else if matches!(self.peek(), Token::Ident(ref s) if s == "set") {
+                self.advance(); // consume 'set'
+                // Parse optional parameter: set(param_name)
+                let param_name = if self.eat(&Token::LParen) {
+                    let param = if let Token::Ident(s) = self.peek().clone() {
+                        self.advance();
+                        s
+                    } else {
+                        "value".to_string()
+                    };
+                    self.eat(&Token::RParen);
+                    param
+                } else {
+                    "value".to_string()
+                };
+                self.eat(&Token::Colon);
+                let body = self.parse_func_body();
+                setter = Some((param_name, body));
+            } else {
+                // Unknown token in property block — skip
+                self.skip_to_newline();
+                self.consume_newline();
+            }
+        }
+
+        self.eat(&Token::Dedent);
+        (getter, setter)
     }
 
     fn parse_func(&mut self, span: Span, is_static: bool) -> Func {

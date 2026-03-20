@@ -187,7 +187,11 @@ impl<'a> Generator<'a> {
                 Item::Enum(e) => {
                     let mut s = format!("\nenum {} {{\n", e.name.value);
                     for variant in &e.variants {
-                        s.push_str(&format!("    {},\n", variant.name.value));
+                        if let Some(v) = variant.explicit_value {
+                            s.push_str(&format!("    {} = {},\n", variant.name.value, v));
+                        } else {
+                            s.push_str(&format!("    {},\n", variant.name.value));
+                        }
                     }
                     s.push_str("}\n");
                     enums_src.push(s);
@@ -325,9 +329,18 @@ impl<'a> Generator<'a> {
             out.push_str("}\n");
         }
 
-        // ── Godot API impl (signals + public methods + consts) ─────────────────
-        let has_godot_api =
-            !signals.is_empty() || !public_methods.is_empty() || !consts.is_empty();
+        // ── Collect property accessor methods ─────────────────────────────────
+        let property_fields: Vec<&ClassVar> = fields.iter()
+            .filter(|f| f.getter.is_some() || f.setter.is_some())
+            .copied()
+            .collect();
+        let property_method_strs: Vec<String> = property_fields.iter()
+            .flat_map(|f| self.gen_property_methods(f))
+            .collect();
+
+        // ── Godot API impl (signals + public methods + consts + property accessors) ─
+        let has_godot_api = !signals.is_empty() || !public_methods.is_empty()
+            || !consts.is_empty() || !property_method_strs.is_empty();
         if has_godot_api {
             out.push_str(&format!("\n#[godot_api]\nimpl {struct_name} {{\n"));
             for signal in &signals {
@@ -343,6 +356,9 @@ impl<'a> Generator<'a> {
             }
             for c in &consts {
                 out.push_str(c);
+            }
+            for pm in &property_method_strs {
+                out.push_str(pm);
             }
             out.push_str("}\n");
         }
@@ -435,6 +451,61 @@ impl<'a> Generator<'a> {
         }
 
         out
+    }
+
+    // ── Property accessor codegen ──────────────────────────────────────────────
+
+    fn gen_property_methods(&mut self, field: &ClassVar) -> Vec<String> {
+        let mut methods = Vec::new();
+        let field_name = &field.name.value;
+        let rust_type = match &field.inferred_type {
+            Some(t) => {
+                let s = self.type_map.map_type(t);
+                if s.is_empty() { "Variant".to_string() } else { s }
+            }
+            None => match &field.type_hint {
+                Some(th) => self.map_type_name(th.name()),
+                None => "Variant".to_string(),
+            },
+        };
+
+        if let Some(getter_body) = &field.getter {
+            let body_stmts: Vec<String> = getter_body.iter()
+                .map(|s| {
+                    let gs = self.gen_stmt(s);
+                    if !gs.is_empty() { format!("        {gs};") } else { String::new() }
+                })
+                .filter(|s| !s.is_empty())
+                .collect();
+            let body_str = if body_stmts.is_empty() {
+                "{}".to_string()
+            } else {
+                format!("{{\n{}\n    }}", body_stmts.join("\n"))
+            };
+            methods.push(format!(
+                "    #[func]\n    pub fn get_{field_name}(&self) -> {rust_type} {body_str}\n"
+            ));
+        }
+
+        if let Some((param_name, setter_body)) = &field.setter {
+            let body_stmts: Vec<String> = setter_body.iter()
+                .map(|s| {
+                    let gs = self.gen_stmt(s);
+                    if !gs.is_empty() { format!("        {gs};") } else { String::new() }
+                })
+                .filter(|s| !s.is_empty())
+                .collect();
+            let body_str = if body_stmts.is_empty() {
+                "{}".to_string()
+            } else {
+                format!("{{\n{}\n    }}", body_stmts.join("\n"))
+            };
+            methods.push(format!(
+                "    #[func]\n    pub fn set_{field_name}(&mut self, {param_name}: {rust_type}) {body_str}\n"
+            ));
+        }
+
+        methods
     }
 
     // ── Init codegen ───────────────────────────────────────────────────────────
@@ -758,7 +829,7 @@ impl<'a> Generator<'a> {
             ExprKind::Null => "None".to_string(),
             ExprKind::Name(n) => n.clone(),
             ExprKind::SelfExpr => "self".to_string(),
-            ExprKind::SuperExpr => "super".to_string(),
+            ExprKind::SuperExpr => "self.base()".to_string(),
             ExprKind::Attribute(obj, field) => {
                 let obj_str = self.gen_expr(obj);
                 format!("{obj_str}.{}", field.value)
@@ -806,6 +877,12 @@ impl<'a> Generator<'a> {
                         format!("{name}({})", arg_exprs.join(", "))
                     }
                     ExprKind::Attribute(receiver, method) => {
+                        // super.method(args) → self.base_mut().method(args)
+                        if let ExprKind::SuperExpr = &receiver.kind {
+                            let method_name = method.value.trim_start_matches('_').to_string();
+                            return format!("self.base_mut().{}({})", method_name, arg_exprs.join(", "));
+                        }
+
                         let receiver_str = self.gen_expr(receiver);
                         let method_name = method.value.clone();
                         let receiver_type = receiver
@@ -822,7 +899,7 @@ impl<'a> Generator<'a> {
                             for imp in imports {
                                 self.add_import(imp);
                             }
-                            return substitute_args(&mapped.expression, &arg_exprs);
+                            return substitute_args_with_self(&mapped.expression, &receiver_str, &arg_exprs);
                         }
                         format!("{receiver_str}.{method_name}({})", arg_exprs.join(", "))
                     }
@@ -833,32 +910,77 @@ impl<'a> Generator<'a> {
                 }
             }
             ExprKind::BinOp(lhs, op, rhs) => {
+                let lhs_type = lhs.inferred_type.clone().unwrap_or(InferredType::Variant);
+                let rhs_type = rhs.inferred_type.clone().unwrap_or(InferredType::Variant);
                 let l = self.gen_expr(lhs);
                 let r = self.gen_expr(rhs);
-                let op_str = match op {
-                    BinOp::Add => "+",
-                    BinOp::Sub => "-",
-                    BinOp::Mul => "*",
-                    BinOp::Div => "/",
-                    BinOp::Mod => "%",
-                    BinOp::Eq => "==",
-                    BinOp::Ne => "!=",
-                    BinOp::Lt => "<",
-                    BinOp::Gt => ">",
-                    BinOp::Le => "<=",
-                    BinOp::Ge => ">=",
-                    BinOp::And => "&&",
-                    BinOp::Or => "||",
-                    BinOp::BitAnd => "&",
-                    BinOp::BitOr => "|",
-                    BinOp::BitXor => "^",
-                    BinOp::Shl => "<<",
-                    BinOp::Shr => ">>",
-                    BinOp::Pow | BinOp::Is | BinOp::IsNot | BinOp::In | BinOp::NotIn | BinOp::As => {
-                        return format!("/* TODO: unsupported binary op */")
+                match op {
+                    BinOp::Add => format!("{l} + {r}"),
+                    BinOp::Sub => format!("{l} - {r}"),
+                    BinOp::Mul => format!("{l} * {r}"),
+                    BinOp::Div => format!("{l} / {r}"),
+                    BinOp::Mod => format!("{l} % {r}"),
+                    BinOp::Eq => format!("{l} == {r}"),
+                    BinOp::Ne => format!("{l} != {r}"),
+                    BinOp::Lt => format!("{l} < {r}"),
+                    BinOp::Gt => format!("{l} > {r}"),
+                    BinOp::Le => format!("{l} <= {r}"),
+                    BinOp::Ge => format!("{l} >= {r}"),
+                    BinOp::And => format!("{l} && {r}"),
+                    BinOp::Or => format!("{l} || {r}"),
+                    BinOp::BitAnd => format!("{l} & {r}"),
+                    BinOp::BitOr => format!("{l} | {r}"),
+                    BinOp::BitXor => format!("{l} ^ {r}"),
+                    BinOp::Shl => format!("{l} << {r}"),
+                    BinOp::Shr => format!("{l} >> {r}"),
+                    BinOp::Pow => {
+                        match (&lhs_type, &rhs_type) {
+                            (InferredType::Int, InferredType::Int) =>
+                                format!("{l}.pow({r} as u32)"),
+                            (InferredType::Float, _) =>
+                                format!("{l}.powf({r} as f64)"),
+                            (_, InferredType::Float) =>
+                                format!("({l} as f64).powf({r})"),
+                            _ =>
+                                format!("{l}.powf({r} as f64)"),
+                        }
                     }
-                };
-                format!("{l} {op_str} {r}")
+                    BinOp::Is => {
+                        // rhs is a type name expression
+                        let type_name = match &rhs.kind {
+                            ExprKind::Name(n) => n.clone(),
+                            _ => r.clone(),
+                        };
+                        format!("{l}.is_instance_of::<{type_name}>()")
+                    }
+                    BinOp::IsNot => {
+                        let type_name = match &rhs.kind {
+                            ExprKind::Name(n) => n.clone(),
+                            _ => r.clone(),
+                        };
+                        format!("!{l}.is_instance_of::<{type_name}>()")
+                    }
+                    BinOp::In => {
+                        // x in arr → arr.contains(x)
+                        format!("{r}.contains({l})")
+                    }
+                    BinOp::NotIn => {
+                        format!("!{r}.contains({l})")
+                    }
+                    BinOp::As => {
+                        // Type cast
+                        match &rhs.kind {
+                            ExprKind::Name(type_name) => {
+                                match type_name.as_str() {
+                                    "int" | "int64" => format!("{l} as i64"),
+                                    "float" | "float64" => format!("{l} as f64"),
+                                    _ => format!("{l}.cast::<{type_name}>()")
+                                }
+                            }
+                            _ => format!("{l} as {r}")
+                        }
+                    }
+                }
             }
             ExprKind::UnaryOp(op, e) => {
                 let inner = self.gen_expr(e);
@@ -901,19 +1023,40 @@ impl<'a> Generator<'a> {
                 let els = self.gen_expr(else_expr);
                 format!("if {cond} {{ {then} }} else {{ {els} }}")
             }
-            ExprKind::Lambda { .. } => {
-                self.errors.push(CodegenError::UnsupportedConstruct {
-                    description: "lambda expression not yet supported".to_string(),
-                    span: expr.span.clone(),
-                });
-                "// TODO: lambda expression not yet supported".to_string()
+            ExprKind::Lambda { params, body, .. } => {
+                let param_list: Vec<String> = params.iter().enumerate().map(|(i, p)| {
+                    let name = if p.name.value.is_empty() {
+                        format!("_arg_{i}")
+                    } else {
+                        p.name.value.clone()
+                    };
+                    format!("{name}: Variant")
+                }).collect();
+                let body_stmts: Vec<String> = body.iter()
+                    .map(|s| self.gen_stmt(s))
+                    .filter(|s| !s.is_empty())
+                    .map(|s| format!("        {s};"))
+                    .collect();
+                let body_str = body_stmts.join("\n");
+                format!("Callable::from_fn(|{}| {{\n{}\n    }})", param_list.join(", "), body_str)
             }
             ExprKind::Array(items) => {
                 let items: Vec<_> = items.iter().map(|e| self.gen_expr(e)).collect();
                 format!("vec![{}]", items.join(", "))
             }
-            ExprKind::Dict(_) => {
-                "/* TODO: dict literal */".to_string()
+            ExprKind::Dict(pairs) => {
+                if pairs.is_empty() {
+                    return "Dictionary::new()".to_string();
+                }
+                let pairs: Vec<(Expr, Expr)> = pairs.clone();
+                let mut out = String::from("{ let mut _d = Dictionary::new();");
+                for (k, v) in &pairs {
+                    let key = self.gen_expr(k);
+                    let val = self.gen_expr(v);
+                    out.push_str(&format!(" _d.set({key}.into(), {val}.to_variant());"));
+                }
+                out.push_str(" _d }");
+                out
             }
             ExprKind::GetNode(path) => {
                 // Treat as implicit self.base().get_node_as::<Node>("path")
@@ -1112,10 +1255,19 @@ fn expr_contains_call_to(expr: &Expr, fn_name: &str) -> bool {
     }
 }
 
-/// Replace `{0}`, `{1}`, … placeholders in `template` with the corresponding
-/// elements of `args`.
+/// Replace `{self}`, `{0}`, `{1}`, … placeholders in `template`.
+/// `{self}` is replaced by `self_expr` if provided.
+/// `{0}`, `{1}`, etc. are replaced by the corresponding element of `args`.
 fn substitute_args(template: &str, args: &[String]) -> String {
     let mut result = template.to_string();
+    for (i, arg) in args.iter().enumerate() {
+        result = result.replace(&format!("{{{i}}}"), arg);
+    }
+    result
+}
+
+fn substitute_args_with_self(template: &str, self_expr: &str, args: &[String]) -> String {
+    let mut result = template.replace("{self}", self_expr);
     for (i, arg) in args.iter().enumerate() {
         result = result.replace(&format!("{{{i}}}"), arg);
     }

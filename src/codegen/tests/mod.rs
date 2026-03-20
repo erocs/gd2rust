@@ -79,3 +79,9 @@ mod generate_signal_emission;
 
 // ── Phase 4 tests ─────────────────────────────────────────────────────────────
 mod generate_coroutine;
+
+// ── Phase 5 tests ─────────────────────────────────────────────────────────────
+mod generate_binary_ops;
+mod generate_lambda;
+mod generate_dict;
+mod generate_property;

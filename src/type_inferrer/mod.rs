@@ -271,6 +271,18 @@ impl<'a> Inferrer<'a> {
         var.inferred_type = Some(ty.clone());
         self.field_types.insert(var.name.value.clone(), ty.clone());
         self.env_builder.insert_field(var.name.value.clone(), ty);
+
+        // Infer types in getter body
+        if let Some(getter_body) = var.getter.take() {
+            var.getter = Some(getter_body.into_iter().map(|s| self.process_stmt(s)).collect());
+        }
+
+        // Infer types in setter body
+        if let Some((param_name, setter_body)) = var.setter.take() {
+            let annotated_body = setter_body.into_iter().map(|s| self.process_stmt(s)).collect();
+            var.setter = Some((param_name, annotated_body));
+        }
+
         var
     }
 

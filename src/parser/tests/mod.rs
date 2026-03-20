@@ -96,3 +96,6 @@ mod integration_tests;
 // ── Phase 3 tests ─────────────────────────────────────────────────────────────
 mod parse_tool_annotation;
 mod parse_static_var;
+
+// ── Phase 5 tests ─────────────────────────────────────────────────────────────
+mod parse_property;

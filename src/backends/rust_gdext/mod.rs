@@ -203,6 +203,110 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
     Some(mc)
 }
 
+/// Known singleton class names (other than Input which has its own table).
+const SINGLETON_CLASSES: &[&str] = &[
+    "AudioServer",
+    "RenderingServer",
+    "NavigationServer2D",
+    "NavigationServer3D",
+    "PhysicsServer2D",
+    "PhysicsServer3D",
+    "ProjectSettings",
+    "ResourceLoader",
+    "ResourceSaver",
+    "Time",
+    "OS",
+    "Engine",
+    "DisplayServer",
+    "InputMap",
+];
+
+/// Map Vector2/3/4 method calls.
+fn map_vector_method(method: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        // Zero-arg methods
+        "normalized" | "length" | "length_squared" | "angle" | "abs" | "sign" => {
+            MappedCall::new(format!("{{self}}.{method}()"))
+        }
+        // One-arg methods
+        "dot" | "cross" | "rotated" | "distance_to" => {
+            MappedCall::new(format!("{{self}}.{method}({{0}})"))
+        }
+        // lerp takes (to, weight)
+        "lerp" => MappedCall::new(format!("{{self}}.{method}({{0}}, {{1}})")),
+        _ => return None,
+    };
+    let _ = arg_types; // suppress unused warning
+    Some(mc)
+}
+
+/// Map Array method calls.
+fn map_array_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "append" | "push_back" => MappedCall::new("{self}.push({0})"),
+        "pop_back"             => MappedCall::new("{self}.pop()"),
+        "pop_front"            => MappedCall::new("{self}.pop_front()"),
+        "push_front"           => MappedCall::new("{self}.push_front({0})"),
+        "size"                 => MappedCall::new("{self}.len()"),
+        "is_empty"             => MappedCall::new("{self}.is_empty()"),
+        "has"                  => MappedCall::new("{self}.contains({0})"),
+        "erase"                => MappedCall::new("{self}.erase({0})"),
+        "sort"                 => MappedCall::new("{self}.sort()"),
+        "reverse"              => MappedCall::new("{self}.reverse()"),
+        "clear"                => MappedCall::new("{self}.clear()"),
+        "front"                => MappedCall::new("{self}.front()"),
+        "back"                 => MappedCall::new("{self}.back()"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map Dictionary method calls.
+fn map_dictionary_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "has"       => MappedCall::new("{self}.contains_key({0})"),
+        "get"       => MappedCall::new("{self}.get_or_nil({0})"),
+        "keys"      => MappedCall::new("{self}.keys_array()"),
+        "values"    => MappedCall::new("{self}.values_array()"),
+        "erase"     => MappedCall::new("{self}.remove({0})"),
+        "size"      => MappedCall::new("{self}.len()"),
+        "is_empty"  => MappedCall::new("{self}.is_empty()"),
+        "clear"     => MappedCall::new("{self}.clear()"),
+        "merge"     => MappedCall::new("{self}.extend_dictionary({0})"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map GString method calls.
+fn map_gstring_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "to_lower"     => MappedCall::new("{self}.to_lower()"),
+        "to_upper"     => MappedCall::new("{self}.to_upper()"),
+        "length"       => MappedCall::new("{self}.len()"),
+        "contains"     => MappedCall::new("{self}.contains({0})"),
+        "begins_with"  => MappedCall::new("{self}.begins_with({0})"),
+        "ends_with"    => MappedCall::new("{self}.ends_with({0})"),
+        "split"        => MappedCall::new("{self}.split({0})"),
+        "strip_edges"  => MappedCall::new("{self}.trim()"),
+        "to_int"       => MappedCall::new("{self}.to_int()"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map generic Object methods (has_method, set, get, is_class).
+fn map_object_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "has_method" => MappedCall::new("{self}.has_method({0}.into())"),
+        "set"        => MappedCall::new("{self}.set({0}.into(), {1})"),
+        "get"        => MappedCall::new("{self}.get({0}.into())"),
+        "is_class"   => MappedCall::new("{self}.is_class({0})"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
 impl ApiMap for RustGdextApiMap {
     fn map_free_call(&self, name: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
         let mc = match name {
@@ -298,6 +402,45 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
+        // Vector2/3/4 methods
+        if matches!(receiver_type, InferredType::Vector2 | InferredType::Vector3 | InferredType::Vector4) {
+            if let Some(mc) = map_vector_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Array methods
+        if matches!(receiver_type, InferredType::UntypedArray | InferredType::TypedArray(_)) {
+            if let Some(mc) = map_array_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Dictionary methods
+        if matches!(receiver_type, InferredType::Dictionary) {
+            if let Some(mc) = map_dictionary_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // GString methods
+        if matches!(receiver_type, InferredType::GdString) {
+            if let Some(mc) = map_gstring_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Known singleton classes — unknown methods dispatch via ::singleton()
+        if let InferredType::Class(class) = receiver_type {
+            if SINGLETON_CLASSES.contains(&class.as_str()) {
+                let args: Vec<String> = (0..arg_types.len()).map(|i| format!("{{{i}}}")).collect();
+                return Some(MappedCall::new(format!(
+                    "{}::singleton().{}({})",
+                    class, method, args.join(", ")
+                )));
+            }
+        }
+
         // Node self-methods — for Node subclasses, unknown (user-defined) classes, or
         // the Input singleton (which falls through after its own method check above).
         if let InferredType::Class(class) = receiver_type {
@@ -309,7 +452,11 @@ impl ApiMap for RustGdextApiMap {
                 || !reg.is_known(class)
                 || reg.is_subclass_of(class, "Node");
             if route {
-                return map_node_self_method(method, arg_types);
+                if let Some(mc) = map_node_self_method(method, arg_types) {
+                    return Some(mc);
+                }
+                // Object generic methods for any Node subclass / user class
+                return map_object_method(method, arg_types);
             }
         }
 

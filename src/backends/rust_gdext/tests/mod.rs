@@ -35,3 +35,7 @@ mod integration;
 
 // ── Phase 3 tests ─────────────────────────────────────────────────────────────
 mod rust_gdext_api_map_signal_ops;
+
+// ── Phase 5 tests ─────────────────────────────────────────────────────────────
+mod rust_gdext_api_map_method_coverage;
+mod cli_wiring_tests;

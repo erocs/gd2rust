@@ -126,3 +126,39 @@ fn test_binop_no_diagnostics_for_numeric() {
     let result = infer_str("var x = 1 + 2\n");
     assert!(no_errors(&result));
 }
+
+// ── Phase 5 tests: Is/IsNot/In/NotIn/Pow/As ───────────────────────────────────
+
+#[test]
+fn test_is_operator_gives_bool() {
+    let result = infer_extends("Node", "func check(n: Node) -> bool:\n    return n is Node\n");
+    assert!(no_errors(&result), "expected no errors: {:?}", result.diagnostics);
+}
+
+#[test]
+fn test_in_operator_gives_bool() {
+    let result = infer_str("var arr: Array\nvar x = 5 in arr\n");
+    let v = result.file.items[1].as_class_var().unwrap();
+    assert_eq!(v.inferred_type, Some(InferredType::Bool));
+}
+
+#[test]
+fn test_not_in_operator_gives_bool() {
+    let result = infer_str("var arr: Array\nvar x = 5 not in arr\n");
+    let v = result.file.items[1].as_class_var().unwrap();
+    assert_eq!(v.inferred_type, Some(InferredType::Bool));
+}
+
+#[test]
+fn test_pow_int_int_gives_int() {
+    let result = infer_str("var x = 2 ** 3\n");
+    let v = result.file.items[0].as_class_var().unwrap();
+    assert_eq!(v.inferred_type, Some(InferredType::Int));
+}
+
+#[test]
+fn test_pow_float_float_gives_float() {
+    let result = infer_str("var x = 2.0 ** 3.0\n");
+    let v = result.file.items[0].as_class_var().unwrap();
+    assert_eq!(v.inferred_type, Some(InferredType::Float));
+}

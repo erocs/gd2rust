@@ -1,20 +1,25 @@
 use super::*;
 
 #[test]
-#[ignore = "requires rustfmt on PATH; run manually in environments where rustfmt is available"]
 fn test_emit_with_format_true_succeeds_when_rustfmt_available() {
     let dir = tempfile::tempdir().unwrap();
     let sources = vec![make_source("Player", "pub struct Player {}")];
     let mut config = EmitterConfig::for_test(dir.path().to_path_buf(), "proj");
     config.format = true;
-    // Either succeeds or returns FormatFailed — files must exist either way
-    let _ = emit(sources, config, "4.6.1");
+    // format=true is now best-effort and never fails
+    let result = emit(sources, config, "4.6.1");
+    assert!(result.is_ok(), "emit should succeed regardless of rustfmt availability");
     assert!(dir.path().join("player").join("src").join("lib.rs").exists());
 }
 
 #[test]
-#[ignore = "implementation-specific; requires a configurable formatter path to force failure"]
-fn test_emit_format_failed_does_not_delete_files() {
-    // Construct a scenario where format fails and verify already-written files remain.
-    // Cannot be tested until emit() supports a configurable formatter path.
+fn test_emit_format_true_files_exist_even_without_rustfmt() {
+    // With best-effort formatting, files are always written regardless of formatter status.
+    let dir = tempfile::tempdir().unwrap();
+    let sources = vec![make_source("NpcEnemy", "pub struct NpcEnemy {}")];
+    let mut config = EmitterConfig::for_test(dir.path().to_path_buf(), "proj");
+    config.format = true;
+    let result = emit(sources, config, "4.6.1");
+    assert!(result.is_ok(), "emit must succeed");
+    assert!(dir.path().join("npcenemy").join("src").join("lib.rs").exists());
 }

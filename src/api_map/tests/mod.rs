@@ -65,3 +65,11 @@ mod method_node_self;
 mod method_input_singleton;
 mod method_unknown;
 mod trait_object_usage;
+
+// ── Phase 5 tests ─────────────────────────────────────────────────────────────
+mod method_vector;
+mod method_array;
+mod method_dict;
+mod method_string;
+mod method_object;
+mod method_singletons;

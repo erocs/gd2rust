@@ -24,9 +24,64 @@ struct Args {
     /// Supplement the class DB with a third-party extension API file (repeatable).
     #[arg(long, value_name = "PATH")]
     extension_api: Vec<PathBuf>,
+
+    /// Print verbose output.
+    #[arg(short, long)]
+    verbose: bool,
+
+    /// Godot version string (e.g. "4.6.1").
+    #[arg(long, default_value = "4.6.1")]
+    godot_version: String,
+
+    /// Run rustfmt on generated files.
+    #[arg(long)]
+    format: bool,
 }
 
 fn main() {
-    let _args = Args::parse();
-    todo!("Phase 1: implement pipeline entrypoint — see docs/api/pipeline.md");
+    let args = Args::parse();
+
+    use gd2rust::class_registry::RegistryConfig;
+    use gd2rust::emitter::EmitterConfig;
+    use gd2rust::pipeline::PipelineConfig;
+    use gd2rust::backends::rust_gdext::rust_gdext_pipeline;
+
+    let mut registry_config = RegistryConfig {
+        builtin_db: args.godot_api,
+        extension_apis: args.extension_api,
+        source_files: args.files.clone(),
+    };
+    registry_config.source_files = args.files.clone();
+
+    let emitter_config = EmitterConfig {
+        output_dir: args.output.clone(),
+        project_name: args.name.clone(),
+        format: args.format,
+        platforms: vec![],
+    };
+
+    let config = PipelineConfig {
+        registry_config,
+        transpile_files: args.files,
+        emitter_config,
+    };
+
+    let pipeline = rust_gdext_pipeline();
+    match pipeline.run(config) {
+        Ok(result) => {
+            if args.verbose {
+                eprintln!("Generated {} file(s)", result.emit_output.written_files.len());
+                for w in &result.warnings {
+                    eprintln!("warning: {}", w.message);
+                }
+            }
+            eprintln!("Output written to: {}", args.output.display());
+        }
+        Err(diagnostics) => {
+            for d in &diagnostics {
+                eprintln!("error: {}", d.message);
+            }
+            std::process::exit(1);
+        }
+    }
 }

@@ -76,6 +76,8 @@ pub struct ClassVar {
     pub annotations: Vec<Annotation>,
     pub inferred_type: Option<InferredType>,
     pub is_static: bool,
+    pub getter: Option<Vec<Stmt>>,
+    pub setter: Option<(String, Vec<Stmt>)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
