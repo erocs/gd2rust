@@ -252,8 +252,53 @@ impl<'a> Inferrer<'a> {
             Item::Const(c)          => Item::Const(self.process_const(c)),
             Item::Signal(s)         => Item::Signal(s),
             Item::Enum(e)           => Item::Enum(e),
-            Item::InnerClass(ic)    => Item::InnerClass(ic),
+            Item::InnerClass(ic)    => Item::InnerClass(self.process_inner_class(ic)),
         }
+    }
+
+    fn process_inner_class(&mut self, mut ic: crate::ast::InnerClass) -> crate::ast::InnerClass {
+        // Save outer class state that the inner class needs its own copy of
+        let saved_extends = self.extends.clone();
+        let saved_field_types = std::mem::take(&mut self.field_types);
+        let saved_func_sigs = std::mem::take(&mut self.func_sigs);
+
+        // Set inner class extends so detect_virtual works against the right base
+        self.extends = ic.extends.as_ref().map(|s| s.value.clone());
+
+        // Pre-pass 1: collect field types from ClassVar items
+        for item in &ic.items {
+            if let Item::ClassVar(var) = item {
+                if let Some(ref th) = var.type_hint {
+                    let ty = self.resolve_type_pure(th);
+                    self.field_types.insert(var.name.value.clone(), ty);
+                }
+            }
+        }
+
+        // Pre-pass 2: collect function signatures
+        for item in &ic.items {
+            if let Item::Func(func) = item {
+                let params: Vec<InferredType> = func.params.iter()
+                    .map(|p| p.type_hint.as_ref()
+                        .map(|th| self.resolve_type_pure(th))
+                        .unwrap_or(InferredType::Variant))
+                    .collect();
+                let ret = func.return_type.as_ref()
+                    .map(|rt| self.resolve_type_pure(rt))
+                    .unwrap_or(InferredType::Void);
+                self.func_sigs.insert(func.name.value.clone(), (params, ret));
+            }
+        }
+
+        // Main pass: process all items (ClassVar and Func get annotated)
+        ic.items = ic.items.into_iter().map(|item| self.process_item(item)).collect();
+
+        // Restore outer class state
+        self.extends = saved_extends;
+        self.field_types = saved_field_types;
+        self.func_sigs = saved_func_sigs;
+
+        ic
     }
 
     fn process_class_var(&mut self, mut var: ClassVar) -> ClassVar {

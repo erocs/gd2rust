@@ -1211,6 +1211,8 @@ impl<'a> Generator<'a> {
         let base = ic.extends.as_ref().map(|s| s.value.as_str()).unwrap_or("RefCounted");
         let name = &ic.name.value;
         let mut out = String::from("\n");
+
+        // ── Struct definition ──────────────────────────────────────────────────
         out.push_str(&format!("#[derive(GodotClass)]\n#[class(base = {base})]\npub struct {name} {{\n    #[base]\n    base: Base<{base}>,\n"));
         for item in &ic.items {
             if let Item::ClassVar(cv) = item {
@@ -1223,14 +1225,67 @@ impl<'a> Generator<'a> {
                 };
                 out.push_str(&format!("    pub {}: {rust_type},\n", cv.name.value));
             }
-            if let Item::Func(f) = item {
-                self.errors.push(CodegenError::UnsupportedConstruct {
-                    description: format!("inner class method '{}' not yet supported", f.name.value),
-                    span: f.span.clone(),
-                });
-            }
         }
         out.push_str("}\n");
+
+        // ── Classify methods ───────────────────────────────────────────────────
+        let mut virtual_methods: Vec<&Func> = Vec::new();
+        let mut public_methods: Vec<&Func> = Vec::new();
+        let mut private_methods: Vec<&Func> = Vec::new();
+        for item in &ic.items {
+            if let Item::Func(f) = item {
+                if f.is_virtual {
+                    virtual_methods.push(f);
+                } else if f.name.value.starts_with('_') {
+                    private_methods.push(f);
+                } else {
+                    public_methods.push(f);
+                }
+            }
+        }
+
+        // ── Virtual trait impl ─────────────────────────────────────────────────
+        if !virtual_methods.is_empty() {
+            let default_trait = format!("I{base}");
+            let trait_name = virtual_methods
+                .first()
+                .and_then(|f| f.virtual_trait.as_deref())
+                .unwrap_or(&default_trait)
+                .to_string();
+            out.push_str(&format!("\nimpl {trait_name} for {name} {{\n"));
+            let method_strs: Vec<String> = virtual_methods.iter()
+                .map(|f| self.gen_virtual_method(f))
+                .collect();
+            for s in method_strs {
+                out.push_str(&s);
+            }
+            out.push_str("}\n");
+        }
+
+        // ── Godot API impl (public methods) ────────────────────────────────────
+        if !public_methods.is_empty() {
+            out.push_str(&format!("\n#[godot_api]\nimpl {name} {{\n"));
+            let pub_strs: Vec<String> = public_methods.iter()
+                .map(|f| self.gen_public_method(f))
+                .collect();
+            for s in pub_strs {
+                out.push_str(&s);
+            }
+            out.push_str("}\n");
+        }
+
+        // ── Plain impl (private non-virtual methods) ───────────────────────────
+        if !private_methods.is_empty() {
+            out.push_str(&format!("\nimpl {name} {{\n"));
+            let priv_strs: Vec<String> = private_methods.iter()
+                .map(|f| self.gen_private_method(f))
+                .collect();
+            for s in priv_strs {
+                out.push_str(&s);
+            }
+            out.push_str("}\n");
+        }
+
         out
     }
 }

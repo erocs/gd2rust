@@ -89,3 +89,6 @@ mod property_tests;
 
 // ── Phase 6 tests ─────────────────────────────────────────────────────────────
 mod string_format_tests;
+
+// ── Phase 7 tests ─────────────────────────────────────────────────────────────
+mod inner_class_method_tests;

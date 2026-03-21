@@ -89,3 +89,6 @@ mod generate_property;
 // ── Phase 6 tests ─────────────────────────────────────────────────────────────
 mod generate_assert;
 mod generate_string_format;
+
+// ── Phase 7 tests ─────────────────────────────────────────────────────────────
+// Inner class method tests are in generate_inner_class (extended from Phase 3)
