@@ -178,6 +178,15 @@ pub enum Annotation {
     ExportEnum {
         variants: Vec<String>,
     },
+    ExportGroup(String),
+    ExportSubgroup(String),
+    ExportFlags(Vec<String>),
+    ExportMultiline,
+    ExportPlaceholder(String),
+    ExportFile,
+    ExportDir,
+    ExportGlobalFile,
+    ExportGlobalDir,
     Tool,
     OnReady,
     WarningIgnore(String),
@@ -207,6 +216,7 @@ pub enum StmtKind {
     VarDecl(VarDecl),
     ExprStmt(Expr),
     Assert { condition: Expr, message: Option<Expr> },
+    ChainedAssign { targets: Vec<Expr>, value: Expr },
     Breakpoint,
     Pass,
     Break,
@@ -356,6 +366,13 @@ pub enum ExprKind {
     // Compound literals
     Array(Vec<Expr>),
     Dict(Vec<(Expr, Expr)>),
+
+    // Slice (array range)
+    Slice {
+        object: Box<Expr>,
+        start: Option<Box<Expr>>,
+        stop: Option<Box<Expr>>,
+    },
 
     // Node shorthands
     GetNode(Spanned<String>),

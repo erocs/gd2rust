@@ -425,8 +425,21 @@ impl<'a> Generator<'a> {
             match ann {
                 Annotation::Export
                 | Annotation::ExportRange { .. }
-                | Annotation::ExportEnum { .. } => {
+                | Annotation::ExportEnum { .. }
+                | Annotation::ExportFlags(_)
+                | Annotation::ExportMultiline
+                | Annotation::ExportPlaceholder(_)
+                | Annotation::ExportFile
+                | Annotation::ExportDir
+                | Annotation::ExportGlobalFile
+                | Annotation::ExportGlobalDir => {
                     out.push_str("    #[export]\n");
+                }
+                Annotation::ExportGroup(name) => {
+                    out.push_str(&format!("    // #[export(group = \"{name}\")]\n"));
+                }
+                Annotation::ExportSubgroup(name) => {
+                    out.push_str(&format!("    // #[export(subgroup = \"{name}\")]\n"));
                 }
                 Annotation::OnReady => {
                     // OnReady fields are initialized in ready(), not via #[onready]
@@ -729,6 +742,16 @@ impl<'a> Generator<'a> {
             }
             StmtKind::Assign(a) => {
                 format!("{} = {}", self.gen_expr(&a.target), self.gen_expr(&a.value))
+            }
+            StmtKind::ChainedAssign { targets, value } => {
+                // Unroll `a = b = value` into sequential assignments.
+                // Emit last target first so earlier targets can copy from it.
+                let val_str = self.gen_expr(value);
+                // Assign the value to each target left-to-right; simple unroll.
+                let parts: Vec<String> = targets.iter()
+                    .map(|t| format!("{} = {}", self.gen_expr(t), val_str))
+                    .collect();
+                parts.join("; ")
             }
             StmtKind::AugAssign(a) => {
                 let op = match a.op {
@@ -1093,6 +1116,16 @@ impl<'a> Generator<'a> {
                 out.push_str(" _d }");
                 out
             }
+            ExprKind::Slice { object, start, stop } => {
+                let obj_str = self.gen_expr(object);
+                let range = match (start, stop) {
+                    (None, None) => "..".to_string(),
+                    (Some(a), None) => format!("{}..", self.gen_expr(a)),
+                    (None, Some(b)) => format!("..{}", self.gen_expr(b)),
+                    (Some(a), Some(b)) => format!("{}..{}", self.gen_expr(a), self.gen_expr(b)),
+                };
+                format!("{obj_str}[{range}]")
+            }
             ExprKind::GetNode(path) => {
                 // Treat as implicit self.base().get_node_as::<Node>("path")
                 let path_arg = format!("\"{}\"", path.value);
@@ -1323,6 +1356,10 @@ fn stmt_contains_call_to(stmt: &Stmt, fn_name: &str) -> bool {
         StmtKind::For(for_stmt) => body_contains_call_to(&for_stmt.body, fn_name),
         StmtKind::While(while_stmt) => body_contains_call_to(&while_stmt.body, fn_name),
         StmtKind::Match(match_stmt) => match_stmt.arms.iter().any(|arm| body_contains_call_to(&arm.body, fn_name)),
+        StmtKind::ChainedAssign { targets, value } => {
+            targets.iter().any(|t| expr_contains_call_to(t, fn_name))
+                || expr_contains_call_to(value, fn_name)
+        }
     }
 }
 

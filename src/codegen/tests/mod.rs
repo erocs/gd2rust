@@ -92,3 +92,7 @@ mod generate_string_format;
 
 // ── Phase 7 tests ─────────────────────────────────────────────────────────────
 // Inner class method tests are in generate_inner_class (extended from Phase 3)
+
+// ── Phase 8 tests ─────────────────────────────────────────────────────────────
+mod generate_slice;
+mod generate_annotations_extended;

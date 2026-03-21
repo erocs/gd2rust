@@ -215,6 +215,54 @@ impl<'a> Parser<'a> {
                 self.eat(&Token::RParen);
                 Some(Annotation::ExportEnum { variants })
             }
+            "export_group" => {
+                self.eat(&Token::LParen);
+                let name = match self.peek().clone() {
+                    Token::StringLit(s) => { self.advance(); s }
+                    _ => String::new(),
+                };
+                self.eat(&Token::RParen);
+                Some(Annotation::ExportGroup(name))
+            }
+            "export_subgroup" => {
+                self.eat(&Token::LParen);
+                let name = match self.peek().clone() {
+                    Token::StringLit(s) => { self.advance(); s }
+                    _ => String::new(),
+                };
+                self.eat(&Token::RParen);
+                Some(Annotation::ExportSubgroup(name))
+            }
+            "export_flags" => {
+                if !self.eat(&Token::LParen) {
+                    return Some(Annotation::ExportFlags(Vec::new()));
+                }
+                let mut variants = Vec::new();
+                while !matches!(self.peek(), Token::RParen | Token::Eof) {
+                    if let Token::StringLit(s) = self.peek().clone() {
+                        self.advance(); variants.push(s);
+                    } else if let Token::Ident(s) = self.peek().clone() {
+                        self.advance(); variants.push(s);
+                    } else { self.advance(); }
+                    if !self.eat(&Token::Comma) { break; }
+                }
+                self.eat(&Token::RParen);
+                Some(Annotation::ExportFlags(variants))
+            }
+            "export_multiline" => Some(Annotation::ExportMultiline),
+            "export_placeholder" => {
+                self.eat(&Token::LParen);
+                let text = match self.peek().clone() {
+                    Token::StringLit(s) => { self.advance(); s }
+                    _ => String::new(),
+                };
+                self.eat(&Token::RParen);
+                Some(Annotation::ExportPlaceholder(text))
+            }
+            "export_file" => Some(Annotation::ExportFile),
+            "export_dir" => Some(Annotation::ExportDir),
+            "export_global_file" => Some(Annotation::ExportGlobalFile),
+            "export_global_dir" => Some(Annotation::ExportGlobalDir),
             "onready" => Some(Annotation::OnReady),
             "tool" => Some(Annotation::Tool),
             "warning_ignore" => {
@@ -670,8 +718,24 @@ impl<'a> Parser<'a> {
                 let expr = self.parse_expr();
                 let kind = match self.peek() {
                     Token::Eq => {
-                        self.advance(); let v = self.parse_expr(); self.consume_newline();
-                        StmtKind::Assign(AssignStmt { target: expr, value: v })
+                        // Collect all assignment targets for chained assign: a = b = value
+                        let mut targets = vec![expr];
+                        self.advance(); // consume first '='
+                        loop {
+                            let next = self.parse_expr();
+                            if matches!(self.peek(), Token::Eq) {
+                                targets.push(next);
+                                self.advance(); // consume '='
+                            } else {
+                                // `next` is the final value
+                                self.consume_newline();
+                                if targets.len() == 1 {
+                                    break StmtKind::Assign(AssignStmt { target: targets.remove(0), value: next });
+                                } else {
+                                    break StmtKind::ChainedAssign { targets, value: next };
+                                }
+                            }
+                        }
                     }
                     Token::PlusEq => {
                         self.advance(); let v = self.parse_expr(); self.consume_newline();
@@ -1112,8 +1176,38 @@ impl<'a> Parser<'a> {
             match self.peek() {
                 Token::LBracket => {
                     let span = expr.span.clone(); self.advance();
-                    let idx = self.parse_expr(); self.eat(&Token::RBracket);
-                    expr = Expr { span, inferred_type: None, kind: ExprKind::Subscript(Box::new(expr), Box::new(idx)) };
+                    // Detect slice syntax: arr[:b], arr[a:b], arr[a:]
+                    if matches!(self.peek(), Token::Colon) {
+                        // arr[:b] — no start
+                        self.advance(); // consume ':'
+                        let stop = if matches!(self.peek(), Token::RBracket) {
+                            None
+                        } else {
+                            Some(Box::new(self.parse_expr()))
+                        };
+                        self.eat(&Token::RBracket);
+                        expr = Expr { span, inferred_type: None, kind: ExprKind::Slice {
+                            object: Box::new(expr), start: None, stop,
+                        }};
+                    } else {
+                        let first = self.parse_expr();
+                        if matches!(self.peek(), Token::Colon) {
+                            // arr[a:b] or arr[a:]
+                            self.advance(); // consume ':'
+                            let stop = if matches!(self.peek(), Token::RBracket) {
+                                None
+                            } else {
+                                Some(Box::new(self.parse_expr()))
+                            };
+                            self.eat(&Token::RBracket);
+                            expr = Expr { span, inferred_type: None, kind: ExprKind::Slice {
+                                object: Box::new(expr), start: Some(Box::new(first)), stop,
+                            }};
+                        } else {
+                            self.eat(&Token::RBracket);
+                            expr = Expr { span, inferred_type: None, kind: ExprKind::Subscript(Box::new(expr), Box::new(first)) };
+                        }
+                    }
                 }
                 Token::Dot => {
                     let span = expr.span.clone(); self.advance();

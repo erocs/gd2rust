@@ -415,6 +415,10 @@ impl<'a> Inferrer<'a> {
             StmtKind::VarDecl(d)  => StmtKind::VarDecl(self.process_var_decl(d)),
             StmtKind::Assign(a)   => StmtKind::Assign(self.process_assign(a)),
             StmtKind::AugAssign(a) => StmtKind::AugAssign(self.process_aug_assign(a)),
+            StmtKind::ChainedAssign { targets, value } => StmtKind::ChainedAssign {
+                targets: targets.into_iter().map(|t| self.annotate_expr(t)).collect(),
+                value: self.annotate_expr(value),
+            },
             StmtKind::If(s)    => StmtKind::If(self.process_if(s)),
             StmtKind::While(s) => StmtKind::While(self.process_while(s)),
             StmtKind::For(s)   => StmtKind::For(self.process_for(s)),
@@ -609,6 +613,15 @@ impl<'a> Inferrer<'a> {
                 let obj_ty = obj_ann.inferred_type.clone().unwrap_or(InferredType::Variant);
                 let elem_ty = self.subscript_elem_type(&obj_ty);
                 (ExprKind::Subscript(obj_ann, idx_ann), elem_ty)
+            }
+
+            ExprKind::Slice { object, start, stop } => {
+                let obj_ann = Box::new(self.annotate_expr(*object));
+                let start_ann = start.map(|e| Box::new(self.annotate_expr(*e)));
+                let stop_ann = stop.map(|e| Box::new(self.annotate_expr(*e)));
+                // A slice of an array is still an array of the same element type.
+                let result_ty = obj_ann.inferred_type.clone().unwrap_or(InferredType::UntypedArray);
+                (ExprKind::Slice { object: obj_ann, start: start_ann, stop: stop_ann }, result_ty)
             }
 
             ExprKind::BinOp(lhs, op, rhs) => {

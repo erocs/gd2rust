@@ -102,3 +102,8 @@ mod parse_property;
 
 // ── Phase 6 tests ─────────────────────────────────────────────────────────────
 mod parse_assert_breakpoint;
+
+// ── Phase 8 tests ─────────────────────────────────────────────────────────────
+mod parse_slice;
+mod parse_chained_assign;
+mod parse_export_annotations;
