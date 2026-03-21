@@ -636,6 +636,20 @@ impl<'a> Parser<'a> {
             Token::Pass => { self.advance(); self.consume_newline(); Some(Stmt { span, kind: StmtKind::Pass }) }
             Token::Break => { self.advance(); self.consume_newline(); Some(Stmt { span, kind: StmtKind::Break }) }
             Token::Continue => { self.advance(); self.consume_newline(); Some(Stmt { span, kind: StmtKind::Continue }) }
+            Token::Breakpoint => { self.advance(); self.consume_newline(); Some(Stmt { span, kind: StmtKind::Breakpoint }) }
+            Token::Assert => {
+                self.advance(); // consume 'assert'
+                self.eat(&Token::LParen);
+                let condition = self.parse_expr();
+                let message = if self.eat(&Token::Comma) {
+                    Some(self.parse_expr())
+                } else {
+                    None
+                };
+                self.eat(&Token::RParen);
+                self.consume_newline();
+                Some(Stmt { span, kind: StmtKind::Assert { condition, message } })
+            }
             Token::Return => {
                 self.advance();
                 let value = if matches!(self.peek(), Token::Newline | Token::Nl | Token::Eof | Token::Dedent) {

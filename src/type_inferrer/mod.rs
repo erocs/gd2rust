@@ -356,9 +356,14 @@ impl<'a> Inferrer<'a> {
     fn process_stmt(&mut self, stmt: Stmt) -> Stmt {
         let span = stmt.span.clone();
         let kind = match stmt.kind {
-            StmtKind::Pass     => StmtKind::Pass,
-            StmtKind::Break    => StmtKind::Break,
-            StmtKind::Continue => StmtKind::Continue,
+            StmtKind::Pass      => StmtKind::Pass,
+            StmtKind::Break     => StmtKind::Break,
+            StmtKind::Continue  => StmtKind::Continue,
+            StmtKind::Breakpoint => StmtKind::Breakpoint,
+            StmtKind::Assert { condition, message } => StmtKind::Assert {
+                condition: self.annotate_expr(condition),
+                message: message.map(|m| self.annotate_expr(m)),
+            },
             StmtKind::Return(None) => StmtKind::Return(None),
             StmtKind::Return(Some(e)) => StmtKind::Return(Some(self.annotate_expr(e))),
             StmtKind::ExprStmt(e) => StmtKind::ExprStmt(self.annotate_expr(e)),
@@ -772,7 +777,14 @@ fn infer_binop(lhs: &InferredType, op: &BinOp, rhs: &InferredType) -> InferredTy
 
         BinOp::As => rhs.clone(),
 
-        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => {
+        BinOp::Mod => {
+            if lhs == &InferredType::GdString {
+                InferredType::GdString
+            } else {
+                numeric_promote(lhs, rhs)
+            }
+        }
+        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Pow => {
             numeric_promote(lhs, rhs)
         }
     }

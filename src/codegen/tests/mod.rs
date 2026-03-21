@@ -85,3 +85,7 @@ mod generate_binary_ops;
 mod generate_lambda;
 mod generate_dict;
 mod generate_property;
+
+// ── Phase 6 tests ─────────────────────────────────────────────────────────────
+mod generate_assert;
+mod generate_string_format;

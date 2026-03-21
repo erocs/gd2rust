@@ -206,6 +206,8 @@ pub enum StmtKind {
     AugAssign(AugAssignStmt),
     VarDecl(VarDecl),
     ExprStmt(Expr),
+    Assert { condition: Expr, message: Option<Expr> },
+    Breakpoint,
     Pass,
     Break,
     Continue,

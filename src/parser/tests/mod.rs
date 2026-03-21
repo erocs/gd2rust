@@ -99,3 +99,6 @@ mod parse_static_var;
 
 // ── Phase 5 tests ─────────────────────────────────────────────────────────────
 mod parse_property;
+
+// ── Phase 6 tests ─────────────────────────────────────────────────────────────
+mod parse_assert_breakpoint;

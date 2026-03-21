@@ -86,3 +86,6 @@ mod infer_tool_static;
 
 // ── Phase 5 tests ─────────────────────────────────────────────────────────────
 mod property_tests;
+
+// ── Phase 6 tests ─────────────────────────────────────────────────────────────
+mod string_format_tests;

@@ -699,6 +699,23 @@ impl<'a> Generator<'a> {
             StmtKind::Pass => String::new(),
             StmtKind::Break => "break".to_string(),
             StmtKind::Continue => "continue".to_string(),
+            StmtKind::Breakpoint => {
+                self.errors.push(CodegenError::UnsupportedConstruct {
+                    description: "breakpoint is not supported in Rust".to_string(),
+                    span: stmt.span.clone(),
+                });
+                "// breakpoint".to_string()
+            }
+            StmtKind::Assert { condition, message } => {
+                let cond = self.gen_expr(condition);
+                match message {
+                    None => format!("assert!({cond})"),
+                    Some(msg) => {
+                        let msg_str = self.gen_expr(msg);
+                        format!("assert!({cond}, {msg_str})")
+                    }
+                }
+            }
             StmtKind::Return(None) => "return".to_string(),
             StmtKind::Return(Some(e)) => format!("return {}", self.gen_expr(e)),
             StmtKind::ExprStmt(e) => self.gen_expr(e),
@@ -912,6 +929,24 @@ impl<'a> Generator<'a> {
             ExprKind::BinOp(lhs, op, rhs) => {
                 let lhs_type = lhs.inferred_type.clone().unwrap_or(InferredType::Variant);
                 let rhs_type = rhs.inferred_type.clone().unwrap_or(InferredType::Variant);
+                // String format operator: `"fmt %s" % val` → `format!("fmt {}", val)`
+                if matches!(op, BinOp::Mod) && lhs_type == InferredType::GdString {
+                    let fmt_str = if let ExprKind::StringLit(s) = &lhs.kind {
+                        convert_gdscript_format_string(s)
+                    } else {
+                        self.gen_expr(lhs)
+                    };
+                    let args = if let ExprKind::Array(elems) = &rhs.kind {
+                        elems.iter().map(|e| self.gen_expr(e)).collect::<Vec<_>>().join(", ")
+                    } else {
+                        self.gen_expr(rhs)
+                    };
+                    return if args.is_empty() {
+                        format!("format!({fmt_str})")
+                    } else {
+                        format!("format!({fmt_str}, {args})")
+                    };
+                }
                 let l = self.gen_expr(lhs);
                 let r = self.gen_expr(rhs);
                 match op {
@@ -1217,7 +1252,11 @@ fn stmt_contains_call_to(stmt: &Stmt, fn_name: &str) -> bool {
         StmtKind::ExprStmt(e) => expr_contains_call_to(e, fn_name),
         StmtKind::Return(Some(e)) => expr_contains_call_to(e, fn_name),
         StmtKind::Return(None) => false,
-        StmtKind::Pass | StmtKind::Break | StmtKind::Continue => false,
+        StmtKind::Pass | StmtKind::Break | StmtKind::Continue | StmtKind::Breakpoint => false,
+        StmtKind::Assert { condition, message } => {
+            expr_contains_call_to(condition, fn_name)
+                || message.as_ref().map_or(false, |m| expr_contains_call_to(m, fn_name))
+        }
         StmtKind::VarDecl(vd) => vd.initializer.as_ref().map_or(false, |e| expr_contains_call_to(e, fn_name)),
         StmtKind::Assign(a) => expr_contains_call_to(&a.value, fn_name),
         StmtKind::AugAssign(a) => expr_contains_call_to(&a.value, fn_name),
@@ -1256,6 +1295,17 @@ fn expr_contains_call_to(expr: &Expr, fn_name: &str) -> bool {
 }
 
 /// Replace `{self}`, `{0}`, `{1}`, … placeholders in `template`.
+/// Convert a GDScript format string to a Rust format string.
+/// Replaces `%s`, `%d`, `%f`, `%v` with `{}` and wraps in quotes.
+fn convert_gdscript_format_string(s: &str) -> String {
+    let converted = s
+        .replace("%s", "{}")
+        .replace("%d", "{}")
+        .replace("%f", "{}")
+        .replace("%v", "{}");
+    format!("\"{converted}\"")
+}
+
 /// `{self}` is replaced by `self_expr` if provided.
 /// `{0}`, `{1}`, etc. are replaced by the corresponding element of `args`.
 fn substitute_args(template: &str, args: &[String]) -> String {
