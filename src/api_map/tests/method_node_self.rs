@@ -361,3 +361,179 @@ fn test_node_self_methods_have_no_imports() {
         assert!(result.required_imports.is_empty(), "{method} should have no imports");
     }
 }
+
+// ── Phase 9: Node extended methods ───────────────────────────────────────────
+
+#[test]
+fn test_set_name_returns_some() {
+    assert!(RustGdextApiMap.map_method_call(
+        &player(),
+        "set_name",
+        &[InferredType::GdString],
+    ).is_some());
+}
+
+#[test]
+fn test_set_name_expression_uses_base_mut() {
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "set_name",
+        &[InferredType::GdString],
+    ).unwrap();
+    assert!(
+        result.expression.contains("self.base_mut()"),
+        "expected 'self.base_mut()' in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_set_name_expression_contains_set_name() {
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "set_name",
+        &[InferredType::GdString],
+    ).unwrap();
+    assert!(
+        result.expression.contains("set_name"),
+        "expected 'set_name' in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_get_name_returns_some() {
+    assert!(RustGdextApiMap.map_method_call(&player(), "get_name", &[]).is_some());
+}
+
+#[test]
+fn test_get_name_expression_uses_base() {
+    let result = RustGdextApiMap.map_method_call(&player(), "get_name", &[]).unwrap();
+    assert!(
+        result.expression.contains("self.base()"),
+        "expected 'self.base()' in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_get_name_expression_contains_get_name() {
+    let result = RustGdextApiMap.map_method_call(&player(), "get_name", &[]).unwrap();
+    assert!(
+        result.expression.contains("get_name"),
+        "expected 'get_name' in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_find_child_returns_some() {
+    assert!(RustGdextApiMap.map_method_call(
+        &player(),
+        "find_child",
+        &[InferredType::GdString],
+    ).is_some());
+}
+
+#[test]
+fn test_find_child_expression_contains_find_child() {
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "find_child",
+        &[InferredType::GdString],
+    ).unwrap();
+    assert!(
+        result.expression.contains("find_child"),
+        "expected 'find_child' in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_get_child_count_returns_some() {
+    assert!(RustGdextApiMap.map_method_call(&player(), "get_child_count", &[]).is_some());
+}
+
+#[test]
+fn test_get_child_count_expression_contains_get_child_count() {
+    let result = RustGdextApiMap.map_method_call(&player(), "get_child_count", &[]).unwrap();
+    assert!(
+        result.expression.contains("get_child_count"),
+        "expected 'get_child_count' in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_get_child_returns_some() {
+    assert!(RustGdextApiMap.map_method_call(
+        &player(),
+        "get_child",
+        &[InferredType::Int],
+    ).is_some());
+}
+
+#[test]
+fn test_get_child_expression_contains_get_child() {
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "get_child",
+        &[InferredType::Int],
+    ).unwrap();
+    assert!(
+        result.expression.contains("get_child"),
+        "expected 'get_child' in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_is_inside_tree_returns_some() {
+    assert!(RustGdextApiMap.map_method_call(&player(), "is_inside_tree", &[]).is_some());
+}
+
+#[test]
+fn test_is_inside_tree_expression_contains_is_inside_tree() {
+    let result = RustGdextApiMap.map_method_call(&player(), "is_inside_tree", &[]).unwrap();
+    assert!(
+        result.expression.contains("is_inside_tree"),
+        "expected 'is_inside_tree' in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_set_process_returns_some() {
+    assert!(RustGdextApiMap.map_method_call(
+        &player(),
+        "set_process",
+        &[InferredType::Bool],
+    ).is_some());
+}
+
+#[test]
+fn test_set_process_expression_contains_set_process() {
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "set_process",
+        &[InferredType::Bool],
+    ).unwrap();
+    assert!(
+        result.expression.contains("set_process"),
+        "expected 'set_process' in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_set_physics_process_returns_some() {
+    assert!(RustGdextApiMap.map_method_call(
+        &player(),
+        "set_physics_process",
+        &[InferredType::Bool],
+    ).is_some());
+}
+
+#[test]
+fn test_set_physics_process_expression_contains_set_physics_process() {
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "set_physics_process",
+        &[InferredType::Bool],
+    ).unwrap();
+    assert!(
+        result.expression.contains("set_physics_process"),
+        "expected 'set_physics_process' in:\n{:?}", result.expression
+    );
+}

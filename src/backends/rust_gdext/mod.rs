@@ -198,6 +198,23 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
             MappedCall::new("self.base_mut().connect({0}.into(), {1})"),
         "disconnect" =>
             MappedCall::new("self.base_mut().disconnect({0}.into(), {1})"),
+        // ── Phase 9: extended Node methods ────────────────────────────────────
+        "set_name" =>
+            MappedCall::new("self.base_mut().set_name({0}.into())"),
+        "get_name" =>
+            MappedCall::new("self.base().get_name()"),
+        "find_child" =>
+            MappedCall::new("self.base().find_child({0}.into())"),
+        "get_child_count" =>
+            MappedCall::new("self.base().get_child_count()"),
+        "get_child" =>
+            MappedCall::new("self.base().get_child({0})"),
+        "is_inside_tree" =>
+            MappedCall::new("self.base().is_inside_tree()"),
+        "set_process" =>
+            MappedCall::new("self.base_mut().set_process({0})"),
+        "set_physics_process" =>
+            MappedCall::new("self.base_mut().set_physics_process({0})"),
         _ => return None,
     };
     Some(mc)
@@ -295,6 +312,73 @@ fn map_gstring_method(method: &str, _arg_types: &[InferredType]) -> Option<Mappe
     Some(mc)
 }
 
+/// Map Packed*Array method calls common to all nine packed array types.
+fn map_packed_array_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "append" | "push_back" => MappedCall::new("{self}.push({0})"),
+        "pop_back"             => MappedCall::new("{self}.pop()"),
+        "size"                 => MappedCall::new("{self}.len()"),
+        "is_empty"             => MappedCall::new("{self}.is_empty()"),
+        "has"                  => MappedCall::new("{self}.contains({0})"),
+        "clear"                => MappedCall::new("{self}.clear()"),
+        "sort"                 => MappedCall::new("{self}.sort()"),
+        "reverse"              => MappedCall::new("{self}.reverse()"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map PackedByteArray-only extra methods.
+fn map_packed_byte_array_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "get_string_from_utf8" => MappedCall::new("{self}.get_string_from_utf8()"),
+        "compress"             => MappedCall::new("{self}.compress({0})"),
+        "decompress"           => MappedCall::new("{self}.decompress({0}, {1})"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map Timer method calls.
+fn map_timer_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "start"      => MappedCall::new("{self}.start({0})"),
+        "stop"       => MappedCall::new("{self}.stop()"),
+        "is_stopped" => MappedCall::new("{self}.is_stopped()"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map AnimationPlayer method calls.
+fn map_animation_player_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "play"                  => MappedCall::new("{self}.play({0}.into())"),
+        "stop"                  => MappedCall::new("{self}.stop()"),
+        "seek"                  => MappedCall::new("{self}.seek({0}, false)"),
+        "is_playing"            => MappedCall::new("{self}.is_playing()"),
+        "get_current_animation" => MappedCall::new("{self}.get_current_animation()"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map Tween method calls.
+fn map_tween_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "tween_property" =>
+            MappedCall::new("{self}.tween_property({0}, &NodePath::from({1}), {2}.to_variant(), {3})"),
+        "tween_method" =>
+            MappedCall::new("{self}.tween_method({0}, {1}.to_variant(), {2}.to_variant(), {3})"),
+        "set_parallel" => MappedCall::new("{self}.set_parallel(true)"),
+        "set_trans"    => MappedCall::new("{self}.set_trans({0})"),
+        "set_ease"     => MappedCall::new("{self}.set_ease({0})"),
+        "kill"         => MappedCall::new("{self}.stop()"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
 /// Map generic Object methods (has_method, set, get, is_class).
 fn map_object_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
     let mc = match method {
@@ -315,6 +399,13 @@ impl ApiMap for RustGdextApiMap {
             "printerr"     => MappedCall::new(fmt_macro("godot_error!", arg_types)),
             "push_error"   => MappedCall::new(fmt_macro("godot_error!", arg_types)),
             "push_warning" => MappedCall::new(fmt_macro("godot_warn!", arg_types)),
+            // Phase 9: additional print variants
+            "print_rich"   => MappedCall::new(fmt_macro("godot_print!", arg_types)),
+            "print_debug"  => MappedCall::new(fmt_macro("godot_print!", arg_types)),
+            // Phase 9: GDScript-only builtins with no gdext equivalent
+            "get_stack"    => MappedCall::new("/* get_stack() is not supported in gdext */"),
+            "inst_to_dict" => MappedCall::new("/* inst_to_dict() is not supported in gdext */"),
+            "dict_to_inst" => MappedCall::new("/* dict_to_inst() is not supported in gdext */"),
 
             // ── len ───────────────────────────────────────────────────────────
             "len" => MappedCall::new("{0}.len()"),
@@ -430,6 +521,28 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
+        // Phase 9: Packed array methods
+        if matches!(receiver_type,
+            InferredType::PackedByteArray   |
+            InferredType::PackedInt32Array  |
+            InferredType::PackedInt64Array  |
+            InferredType::PackedFloat32Array|
+            InferredType::PackedFloat64Array|
+            InferredType::PackedStringArray |
+            InferredType::PackedVector2Array|
+            InferredType::PackedVector3Array|
+            InferredType::PackedColorArray
+        ) {
+            if matches!(receiver_type, InferredType::PackedByteArray) {
+                if let Some(mc) = map_packed_byte_array_method(method, arg_types) {
+                    return Some(mc);
+                }
+            }
+            if let Some(mc) = map_packed_array_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
         // Known singleton classes — unknown methods dispatch via ::singleton()
         if let InferredType::Class(class) = receiver_type {
             if SINGLETON_CLASSES.contains(&class.as_str()) {
@@ -438,6 +551,25 @@ impl ApiMap for RustGdextApiMap {
                     "{}::singleton().{}({})",
                     class, method, args.join(", ")
                 )));
+            }
+        }
+
+        // Phase 9: specific Node subclass APIs (Timer, AnimationPlayer, Tween)
+        if let InferredType::Class(class) = receiver_type {
+            if class == "Timer" {
+                if let Some(mc) = map_timer_method(method, arg_types) {
+                    return Some(mc);
+                }
+            }
+            if class == "AnimationPlayer" {
+                if let Some(mc) = map_animation_player_method(method, arg_types) {
+                    return Some(mc);
+                }
+            }
+            if class == "Tween" {
+                if let Some(mc) = map_tween_method(method, arg_types) {
+                    return Some(mc);
+                }
             }
         }
 

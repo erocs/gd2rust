@@ -39,3 +39,6 @@ mod rust_gdext_api_map_signal_ops;
 // ── Phase 5 tests ─────────────────────────────────────────────────────────────
 mod rust_gdext_api_map_method_coverage;
 mod cli_wiring_tests;
+
+// ── Phase 9 tests ─────────────────────────────────────────────────────────────
+mod packed_array_pipeline;

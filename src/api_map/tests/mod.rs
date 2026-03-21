@@ -73,3 +73,10 @@ mod method_dict;
 mod method_string;
 mod method_object;
 mod method_singletons;
+
+// ── Phase 9 tests ─────────────────────────────────────────────────────────────
+mod method_packed_array;
+mod method_timer;
+mod method_animation_player;
+mod method_tween;
+mod free_print_extended;
