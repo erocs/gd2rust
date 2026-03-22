@@ -111,3 +111,14 @@ mod method_sprite2d;
 mod method_control_ui;
 mod method_dict_extended;
 mod free_misc;
+
+// ── Phase 15 tests ────────────────────────────────────────────────────────────
+mod method_rect2;
+mod method_transform2d;
+mod method_basis;
+mod method_quaternion;
+mod method_plane;
+mod method_aabb;
+mod free_math_phase15;
+mod method_ui_widgets;
+mod method_camera;

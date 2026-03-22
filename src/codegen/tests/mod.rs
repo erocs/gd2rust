@@ -102,3 +102,6 @@ mod generate_optional;
 
 // ── Phase 14 tests ────────────────────────────────────────────────────────────
 mod generate_phase13_apis;
+
+// ── Phase 15 tests ────────────────────────────────────────────────────────────
+mod generate_geometry_apis;

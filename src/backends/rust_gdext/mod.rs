@@ -287,6 +287,124 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
         ("grab_focus",              "self.base_mut().grab_focus()"),
         ("release_focus",           "self.base_mut().release_focus()"),
         ("has_focus",               "self.base().has_focus()"),
+        // ── Phase 15: Button / CheckBox ───────────────────────────────────────
+        ("set_disabled",    "self.base_mut().set_disabled({0})"),
+        ("is_disabled",     "self.base().is_disabled()"),
+        ("set_pressed",     "self.base_mut().set_pressed({0})"),
+        ("is_pressed",      "self.base().is_pressed()"),
+        // ── Phase 15: LineEdit ────────────────────────────────────────────────
+        ("set_placeholder", "self.base_mut().set_placeholder({0}.into())"),
+        ("get_placeholder", "self.base().get_placeholder()"),
+        ("select_all",      "self.base_mut().select_all()"),
+        ("deselect",        "self.base_mut().deselect()"),
+        // ── Phase 15: TextEdit ────────────────────────────────────────────────
+        ("set_editable",    "self.base_mut().set_editable({0})"),
+        ("is_editable",     "self.base().is_editable()"),
+        // ── Phase 15: Range / ProgressBar / Slider ────────────────────────────
+        ("set_value",       "self.base_mut().set_value({0})"),
+        ("get_value",       "self.base().get_value()"),
+        ("set_min",         "self.base_mut().set_min({0})"),
+        ("set_max",         "self.base_mut().set_max({0})"),
+        // ── Phase 15: Camera2D / Camera3D ─────────────────────────────────────
+        ("make_current",            "self.base_mut().make_current()"),
+        ("is_current",              "self.base().is_current()"),
+        ("reset_smoothing",         "self.base_mut().reset_smoothing()"),
+        ("set_zoom",                "self.base_mut().set_zoom({0})"),
+        ("get_zoom",                "self.base().get_zoom()"),
+        ("get_camera_transform",    "self.base().get_camera_transform()"),
+        ("project_ray_origin",      "self.base().project_ray_origin({0})"),
+        ("project_ray_normal",      "self.base().project_ray_normal({0})"),
+    ], method)
+}
+
+/// Map Rect2 / Rect2i value method calls.
+fn map_rect2_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("abs",             "{self}.abs()"),
+        ("encloses",        "{self}.encloses({0})"),
+        ("expand",          "{self}.expand({0})"),
+        ("get_area",        "{self}.get_area()"),
+        ("get_center",      "{self}.get_center()"),
+        ("grow",            "{self}.grow({0})"),
+        ("grow_individual", "{self}.grow_individual({0}, {1}, {2}, {3})"),
+        ("has_point",       "{self}.has_point({0})"),
+        ("intersection",    "{self}.intersection({0})"),
+        ("intersects",      "{self}.intersects({0})"),
+        ("merge",           "{self}.merge({0})"),
+    ], method)
+}
+
+/// Map Transform2D value method calls.
+fn map_transform2d_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("affine_inverse",  "{self}.affine_inverse()"),
+        ("get_origin",      "{self}.get_origin()"),
+        ("get_rotation",    "{self}.get_rotation()"),
+        ("get_scale",       "{self}.get_scale()"),
+        ("looking_at",      "{self}.looking_at({0})"),
+        ("orthonormalized", "{self}.orthonormalized()"),
+        ("rotated",         "{self}.rotated({0})"),
+        ("scaled",          "{self}.scaled({0})"),
+        ("translated",      "{self}.translated({0})"),
+        ("xform",           "{self}.xform({0})"),
+        ("xform_inv",       "{self}.xform_inv({0})"),
+    ], method)
+}
+
+/// Map Basis value method calls.
+fn map_basis_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("get_euler",       "{self}.get_euler()"),
+        ("inverse",         "{self}.inverse()"),
+        ("looking_at",      "{self}.looking_at({0}, {1})"),
+        ("orthonormalized", "{self}.orthonormalized()"),
+        ("rotated",         "{self}.rotated({0}, {1})"),
+        ("scaled",          "{self}.scaled({0})"),
+        ("slerp",           "{self}.slerp({0}, {1})"),
+        ("transposed",      "{self}.transposed()"),
+    ], method)
+}
+
+/// Map Quaternion value method calls.
+fn map_quaternion_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("angle_to",   "{self}.angle_to({0})"),
+        ("dot",        "{self}.dot({0})"),
+        ("get_euler",  "{self}.get_euler()"),
+        ("inverse",    "{self}.inverse()"),
+        ("length",     "{self}.length()"),
+        ("normalized", "{self}.normalized()"),
+        ("slerp",      "{self}.slerp({0}, {1})"),
+    ], method)
+}
+
+/// Map Plane value method calls.
+fn map_plane_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("distance_to",       "{self}.distance_to({0})"),
+        ("has_point",         "{self}.has_point({0}, {1})"),
+        ("intersect_3",       "{self}.intersect_3({0}, {1})"),
+        ("intersects_ray",    "{self}.intersects_ray({0}, {1})"),
+        ("intersects_segment","{self}.intersects_segment({0}, {1})"),
+        ("is_point_over",     "{self}.is_point_over({0})"),
+        ("normalized",        "{self}.normalized()"),
+        ("project",           "{self}.project({0})"),
+    ], method)
+}
+
+/// Map AABB value method calls.
+fn map_aabb_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("abs",         "{self}.abs()"),
+        ("encloses",    "{self}.encloses({0})"),
+        ("expand",      "{self}.expand({0})"),
+        ("get_center",  "{self}.get_center()"),
+        ("get_volume",  "{self}.get_volume()"),
+        ("grow",        "{self}.grow({0})"),
+        ("has_point",   "{self}.has_point({0})"),
+        ("intersection","{self}.intersection({0})"),
+        ("intersects",  "{self}.intersects({0})"),
+        ("merge",       "{self}.merge({0})"),
     ], method)
 }
 
@@ -567,7 +685,7 @@ impl ApiMap for RustGdextApiMap {
     fn map_free_call(&self, name: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
         // ── print family (fmt_macro) ───────────────────────────────────────────
         match name {
-            "print" | "print_rich" | "print_debug" =>
+            "print" | "print_rich" | "print_debug" | "print_verbose" =>
                 return Some(MappedCall::new(fmt_macro("godot_print!", arg_types))),
             "printerr" | "push_error" =>
                 return Some(MappedCall::new(fmt_macro("godot_error!", arg_types))),
@@ -662,6 +780,14 @@ impl ApiMap for RustGdextApiMap {
             ("hash",             "godot::global::hash({0})"),
             ("var_to_str",       "godot::global::var_to_str({0})"),
             ("str_to_var",       "godot::global::str_to_var({0})"),
+            // Phase 15: free math extensions
+            ("posmod",              "{0}.rem_euclid({1})"),
+            ("move_toward",         "godot::global::move_toward({0}, {1}, {2})"),
+            ("pingpong",            "godot::global::pingpong({0}, {1})"),
+            ("cubic_interpolate",   "godot::global::cubic_interpolate({0}, {1}, {2}, {3}, {4})"),
+            ("bezier_interpolate",  "godot::global::bezier_interpolate({0}, {1}, {2}, {3}, {4})"),
+            ("db_to_linear",        "10f64.powf({0} / 20.0)"),
+            ("linear_to_db",        "20.0 * {0}.log10()"),
         ], name)
     }
 
@@ -698,6 +824,48 @@ impl ApiMap for RustGdextApiMap {
         // Phase 14: Color value methods
         if matches!(receiver_type, InferredType::Color) {
             if let Some(mc) = map_color_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Phase 15: Rect2 / Rect2i value methods
+        if matches!(receiver_type, InferredType::Rect2 | InferredType::Rect2i) {
+            if let Some(mc) = map_rect2_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Phase 15: Transform2D value methods
+        if matches!(receiver_type, InferredType::Transform2D) {
+            if let Some(mc) = map_transform2d_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Phase 15: Basis value methods
+        if matches!(receiver_type, InferredType::Basis) {
+            if let Some(mc) = map_basis_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Phase 15: Quaternion value methods
+        if matches!(receiver_type, InferredType::Quaternion) {
+            if let Some(mc) = map_quaternion_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Phase 15: Plane value methods
+        if matches!(receiver_type, InferredType::Plane) {
+            if let Some(mc) = map_plane_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Phase 15: AABB value methods
+        if matches!(receiver_type, InferredType::Aabb) {
+            if let Some(mc) = map_aabb_method(method, arg_types) {
                 return Some(mc);
             }
         }

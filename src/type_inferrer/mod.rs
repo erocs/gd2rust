@@ -1036,6 +1036,12 @@ fn is_builtin(name: &str) -> bool {
         | "smoothstep" | "ease"
         | "nearest_po2" | "hash"
         | "var_to_str" | "str_to_var"
+        // ── Phase 15 free math extensions ────────────────────────────────────
+        | "posmod"
+        | "move_toward" | "pingpong"
+        | "cubic_interpolate" | "bezier_interpolate"
+        | "db_to_linear" | "linear_to_db"
+        | "print_verbose"
     )
 }
 
@@ -1065,6 +1071,12 @@ fn builtin_ret(name: &str, arg_types: &[InferredType]) -> InferredType {
         "smoothstep" | "ease" => InferredType::Float,
         "nearest_po2" | "hash" => InferredType::Int,
         "var_to_str" => InferredType::GdString,
+        // ── Phase 15 free math extensions ────────────────────────────────────
+        "posmod" => InferredType::Int,
+        "move_toward" | "pingpong"
+        | "cubic_interpolate" | "bezier_interpolate"
+        | "db_to_linear" | "linear_to_db" => InferredType::Float,
+        "print_verbose" => InferredType::Void,
         _ => InferredType::Variant,
     }
 }

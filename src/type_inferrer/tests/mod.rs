@@ -100,3 +100,6 @@ mod cross_file_resolution_tests;
 
 // ── Phase 14 tests ────────────────────────────────────────────────────────────
 mod builtin_free_extended_tests;
+
+// ── Phase 15 tests ────────────────────────────────────────────────────────────
+mod builtin_geometry_constructors;
