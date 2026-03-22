@@ -97,3 +97,6 @@ mod inner_class_method_tests;
 mod narrowing_tests;
 mod optional_type_tests;
 mod cross_file_resolution_tests;
+
+// ── Phase 14 tests ────────────────────────────────────────────────────────────
+mod builtin_free_extended_tests;

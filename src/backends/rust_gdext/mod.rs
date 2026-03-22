@@ -158,6 +158,13 @@ const INPUT_SINGLETON_METHODS: &[&str] = &[
     "get_axis",
     "get_vector",
     "is_anything_pressed",
+    // ── Phase 14: extended Input methods ──────────────────────────────────────
+    "is_key_pressed",
+    "is_mouse_button_pressed",
+    "get_mouse_position",
+    "warp_mouse",
+    "get_last_mouse_velocity",
+    "set_action_deadzone",
 ];
 
 /// Known Node self-methods dispatched through `self.base()` / `self.base_mut()`.
@@ -318,6 +325,45 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
             MappedCall::new("self.base().is_visible()"),
         "clear" =>
             MappedCall::new("self.base_mut().clear()"),
+        // ── Phase 14: Sprite2D methods ─────────────────────────────────────────
+        "set_texture" =>
+            MappedCall::new("self.base_mut().set_texture({0})"),
+        "get_texture" =>
+            MappedCall::new("self.base().get_texture()"),
+        "set_frame" =>
+            MappedCall::new("self.base_mut().set_frame({0})"),
+        "get_frame" =>
+            MappedCall::new("self.base().get_frame()"),
+        "set_flip_h" =>
+            MappedCall::new("self.base_mut().set_flip_h({0})"),
+        "get_flip_h" =>
+            MappedCall::new("self.base().get_flip_h()"),
+        "set_flip_v" =>
+            MappedCall::new("self.base_mut().set_flip_v({0})"),
+        "get_flip_v" =>
+            MappedCall::new("self.base().get_flip_v()"),
+        // ── Phase 14: AnimatedSprite2D methods ────────────────────────────────
+        "set_animation" =>
+            MappedCall::new("self.base_mut().set_animation({0}.into())"),
+        "get_animation" =>
+            MappedCall::new("self.base().get_animation()"),
+        "play" =>
+            MappedCall::new("self.base_mut().play()"),
+        "stop" =>
+            MappedCall::new("self.base_mut().stop()"),
+        // ── Phase 14: Control / UI methods ────────────────────────────────────
+        "set_size" =>
+            MappedCall::new("self.base_mut().set_size({0})"),
+        "get_size" =>
+            MappedCall::new("self.base().get_size()"),
+        "set_custom_minimum_size" =>
+            MappedCall::new("self.base_mut().set_custom_minimum_size({0})"),
+        "grab_focus" =>
+            MappedCall::new("self.base_mut().grab_focus()"),
+        "release_focus" =>
+            MappedCall::new("self.base_mut().release_focus()"),
+        "has_focus" =>
+            MappedCall::new("self.base().has_focus()"),
         _ => return None,
     };
     Some(mc)
@@ -370,6 +416,21 @@ fn map_scene_tree_method(method: &str, _arg_types: &[InferredType]) -> Option<Ma
         "quit"                   => MappedCall::new("{self}.quit()"),
         "create_tween"           => MappedCall::new("{self}.create_tween()"),
         "get_root"               => MappedCall::new("{self}.get_root()"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map Color value method calls.
+fn map_color_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "lerp"       => MappedCall::new("{self}.lerp({0}, {1})"),
+        "lightened"  => MappedCall::new("{self}.lightened({0})"),
+        "darkened"   => MappedCall::new("{self}.darkened({0})"),
+        "inverted"   => MappedCall::new("{self}.inverted()"),
+        "to_html"    => MappedCall::new("{self}.to_html({0})"),
+        "to_rgba32"  => MappedCall::new("{self}.to_rgba32()"),
+        "clamp"      => MappedCall::new("{self}.clamp({0}, {1})"),
         _ => return None,
     };
     Some(mc)
@@ -464,6 +525,9 @@ fn map_dictionary_method(method: &str, _arg_types: &[InferredType]) -> Option<Ma
         "is_empty"  => MappedCall::new("{self}.is_empty()"),
         "clear"     => MappedCall::new("{self}.clear()"),
         "merge"     => MappedCall::new("{self}.extend_dictionary({0})"),
+        // ── Phase 14: extended Dictionary methods ──────────────────────────────
+        "duplicate" => MappedCall::new("{self}.duplicate({0})"),
+        "has_all"   => MappedCall::new("{self}.has_all({0})"),
         _ => return None,
     };
     Some(mc)
@@ -714,6 +778,14 @@ impl ApiMap for RustGdextApiMap {
             "seed" =>
                 MappedCall::new("/* seed: not directly supported in rand */"),
 
+            // ── Phase 14: misc builtins ────────────────────────────────────────
+            "smoothstep"  => MappedCall::new("godot::global::smoothstep({0}, {1}, {2})"),
+            "ease"        => MappedCall::new("godot::global::ease({0}, {1})"),
+            "nearest_po2" => MappedCall::new("{0}.next_power_of_two()"),
+            "hash"        => MappedCall::new("godot::global::hash({0})"),
+            "var_to_str"  => MappedCall::new("godot::global::var_to_str({0})"),
+            "str_to_var"  => MappedCall::new("godot::global::str_to_var({0})"),
+
             _ => return None,
         };
         Some(mc)
@@ -745,6 +817,13 @@ impl ApiMap for RustGdextApiMap {
         // Phase 12: Callable value methods
         if matches!(receiver_type, InferredType::Callable) {
             if let Some(mc) = map_callable_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Phase 14: Color value methods
+        if matches!(receiver_type, InferredType::Color) {
+            if let Some(mc) = map_color_method(method, arg_types) {
                 return Some(mc);
             }
         }

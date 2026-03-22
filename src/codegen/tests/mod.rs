@@ -99,3 +99,6 @@ mod generate_annotations_extended;
 
 // ── Phase 11 tests ────────────────────────────────────────────────────────────
 mod generate_optional;
+
+// ── Phase 14 tests ────────────────────────────────────────────────────────────
+mod generate_phase13_apis;

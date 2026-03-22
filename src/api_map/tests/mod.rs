@@ -103,3 +103,11 @@ mod method_array_extended;
 mod free_math_extended;
 mod method_scene_tree;
 mod method_label;
+
+// ── Phase 14 tests ────────────────────────────────────────────────────────────
+mod method_color;
+mod method_input_extended;
+mod method_sprite2d;
+mod method_control_ui;
+mod method_dict_extended;
+mod free_misc;

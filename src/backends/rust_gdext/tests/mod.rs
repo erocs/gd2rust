@@ -53,3 +53,6 @@ mod character_body_pipeline;
 // ── Phase 13 tests ────────────────────────────────────────────────────────────
 mod rigid_body_pipeline;
 mod audio_player_pipeline;
+
+// ── Phase 14 tests ────────────────────────────────────────────────────────────
+mod color_pipeline;
