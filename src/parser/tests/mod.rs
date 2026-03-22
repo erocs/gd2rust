@@ -107,3 +107,7 @@ mod parse_assert_breakpoint;
 mod parse_slice;
 mod parse_chained_assign;
 mod parse_export_annotations;
+
+// ── Phase 17 tests ─────────────────────────────────────────────────────────────
+mod parse_stringname;
+mod parse_annotations_extended;

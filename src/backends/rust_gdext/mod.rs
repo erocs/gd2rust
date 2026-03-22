@@ -603,23 +603,35 @@ fn map_array_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
         // Phase 16: functional / search extensions
         ("binary_search", "{self}.binary_search({0})"),
         ("find_last",     "{self}.rfind({0}, None)"),
+        // Phase 17: Array extensions
+        ("fill",          "{self}.fill({0})"),
+        ("resize",        "{self}.resize({0} as usize)"),
+        ("rfind",         "{self}.rfind({0}, None)"),
+        ("sort_custom",   "{ let _c = {0}; {self}.sort_unstable_by(|_a, _b| if _c.call(&[_a.clone(), _b.clone()]).to::<bool>().unwrap_or(false) {{ std::cmp::Ordering::Less }} else {{ std::cmp::Ordering::Greater }}); }"),
+        ("make_read_only","/* make_read_only: not directly supported in gdext; Array is always mutable in Rust */"),
+        ("is_read_only",  "false /* is_read_only: always false in gdext */"),
     ], method)
 }
 
 /// Map Dictionary method calls.
 fn map_dictionary_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
     table_lookup(&[
-        ("clear",     "{self}.clear()"),
-        ("duplicate", "{self}.duplicate({0})"),
-        ("erase",     "{self}.remove({0})"),
-        ("get",       "{self}.get_or_nil({0})"),
-        ("has",       "{self}.contains_key({0})"),
-        ("has_all",   "{self}.has_all({0})"),
-        ("is_empty",  "{self}.is_empty()"),
-        ("keys",      "{self}.keys_array()"),
-        ("merge",     "{self}.extend_dictionary({0})"),
-        ("size",      "{self}.len()"),
-        ("values",    "{self}.values_array()"),
+        ("clear",          "{self}.clear()"),
+        ("duplicate",      "{self}.duplicate({0})"),
+        ("erase",          "{self}.remove({0})"),
+        ("get",            "{self}.get_or_nil({0})"),
+        ("has",            "{self}.contains_key({0})"),
+        ("has_all",        "{self}.has_all({0})"),
+        ("is_empty",       "{self}.is_empty()"),
+        ("keys",           "{self}.keys_array()"),
+        ("merge",          "{self}.extend_dictionary({0})"),
+        ("size",           "{self}.len()"),
+        ("values",         "{self}.values_array()"),
+        // Phase 17: Dictionary extensions
+        ("find_key",       "{self}.find_key({0})"),
+        ("get_or_add",     "{ let _k = {0}.to_variant(); if !{self}.contains_key(_k.clone()) {{ {self}.insert(_k.clone(), {1}.to_variant()); }} {self}.get_or_nil(_k) }"),
+        ("make_read_only", "/* make_read_only: not directly supported in gdext */"),
+        ("is_read_only",   "false /* is_read_only: always false in gdext */"),
     ], method)
 }
 
@@ -644,6 +656,16 @@ fn map_gstring_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
         ("to_upper",    "{self}.to_upper()"),
         ("trim_prefix", "{self}.trim_prefix({0})"),
         ("trim_suffix", "{self}.trim_suffix({0})"),
+        // Phase 17: String extensions
+        ("get_slice",   "{self}.get_slice({0}, {1} as i64)"),
+        ("get_slicec",  "{self}.get_slicec({0} as i64, {1} as i64)"),
+        ("count",       "{self}.count({0})"),
+        ("countn",      "{self}.countn({0})"),
+        ("rfind",       "{self}.rfind({0})"),
+        ("findn",       "{self}.findn({0})"),
+        ("left",        "{self}.left({0} as i64)"),
+        ("right",       "{self}.right({0} as i64)"),
+        ("indent",      "{self}.indent({0})"),
     ], method)
 }
 
@@ -850,6 +872,15 @@ impl ApiMap for RustGdextApiMap {
             ("bezier_interpolate",  "godot::global::bezier_interpolate({0}, {1}, {2}, {3}, {4})"),
             ("db_to_linear",        "10f64.powf({0} / 20.0)"),
             ("linear_to_db",        "20.0 * {0}.log10()"),
+            // Phase 17: misc free functions
+            ("lerp_angle",          "godot::global::lerp_angle({0}, {1}, {2})"),
+            ("remap",               "godot::global::remap({0}, {1}, {2}, {3}, {4})"),
+            ("char",                "char::from_u32({0} as u32).map(|c| c.to_string()).unwrap_or_default()"),
+            ("ord",                 "{0}.chars().next().map(|c| c as i64).unwrap_or(0)"),
+            ("bytes_to_var",        "godot::global::bytes_to_var({0})"),
+            ("var_to_bytes",        "godot::global::var_to_bytes({0})"),
+            ("type_string",         "godot::global::type_string({0})"),
+            ("is_same",             "godot::global::is_same(&{0}, &{1})"),
         ], name)
     }
 

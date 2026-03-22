@@ -239,6 +239,14 @@ impl<'a> Generator<'a> {
             out.push_str(&sv_code);
         }
 
+        // ── Class-level annotation comments ───────────────────────────────────
+        if file.is_abstract {
+            out.push_str("// @abstract: this class is abstract; implement abstract methods manually\n");
+        }
+        if file.is_static_unload {
+            out.push_str("// @static_unload: static storage cleanup not directly supported in gdext\n");
+        }
+
         // ── Struct definition ──────────────────────────────────────────────────
         let class_attr = if file.is_tool {
             format!("#[class(tool, base = {base})]")
@@ -464,18 +472,7 @@ impl<'a> Generator<'a> {
 
         out.push_str(&format!("    pub {}: {},\n", field.name.value, rust_type));
 
-        // Scan default value for unsupported constructs (e.g. lambda)
-        if let Some(dv) = &field.default_value {
-            if let ExprKind::Lambda { .. } = &dv.kind {
-                self.errors.push(CodegenError::UnsupportedConstruct {
-                    description: "lambda expression not yet supported as field default".to_string(),
-                    span: dv.span.clone(),
-                });
-                out.push_str(
-                    "    // TODO: unsupported default value (lambda expression)\n",
-                );
-            }
-        }
+        // Lambda field defaults are valid — gen_expr handles them via Callable::from_fn
 
         out
     }
@@ -878,7 +875,23 @@ impl<'a> Generator<'a> {
                     f.to_string()
                 }
             }
-            ExprKind::StringLit(s) => format!("\"{s}\""),
+            ExprKind::StringLit(s) => {
+                if s.contains('\n') {
+                    let depth = {
+                        let mut max = 0usize;
+                        let mut run = 0usize;
+                        for ch in s.chars() {
+                            if ch == '#' { run += 1; max = max.max(run); } else { run = 0; }
+                        }
+                        max + 1
+                    };
+                    let hashes = "#".repeat(depth);
+                    format!("r{hashes}\"{s}\"{hashes}")
+                } else {
+                    format!("\"{s}\"")
+                }
+            }
+            ExprKind::StringNameLit(s) => format!("StringName::from(\"{s}\")"),
             ExprKind::BoolLit(b) => b.to_string(),
             ExprKind::Null => "None".to_string(),
             ExprKind::Name(n) => n.clone(),
@@ -1062,18 +1075,7 @@ impl<'a> Generator<'a> {
                 }
             }
             ExprKind::Await(e) => {
-                // P7: Callable.call() — unsupported, emit TODO
-                if let ExprKind::Call { callee, .. } = &e.kind {
-                    if let ExprKind::Attribute(_, method) = &callee.kind {
-                        if method.value == "call" {
-                            self.errors.push(CodegenError::UnsupportedConstruct {
-                                description: "await on .call() requires manual conversion; use a typed signal instead".to_string(),
-                                span: e.span.clone(),
-                            });
-                            return "// TODO: manual await conversion needed".to_string();
-                        }
-                    }
-                }
+                // await callable.call() falls through to the general co_await! path
                 // P3: own-signal await — emit self.base().to_gd().signal_name()
                 if let ExprKind::Name(n) = &e.kind {
                     let n = n.clone();
@@ -1199,6 +1201,19 @@ impl<'a> Generator<'a> {
                     ExprKind::FloatLit(f) => f.to_string(),
                     ExprKind::StringLit(s) => format!("\"{s}\""),
                     ExprKind::BoolLit(b) => b.to_string(),
+                    ExprKind::UnaryOp(UnaryOp::Neg, inner) => {
+                        match &inner.kind {
+                            ExprKind::IntLit(n) => format!("-{n}"),
+                            ExprKind::FloatLit(f) => format!("-{f}"),
+                            _ => {
+                                self.errors.push(CodegenError::UnsupportedConstruct {
+                                    description: "complex literal match pattern not yet supported, emitting wildcard".to_string(),
+                                    span: expr.span.clone(),
+                                });
+                                "_".to_string()
+                            }
+                        }
+                    }
                     _ => {
                         self.errors.push(CodegenError::UnsupportedConstruct {
                             description: "complex literal match pattern not yet supported, emitting wildcard".to_string(),

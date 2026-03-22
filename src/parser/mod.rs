@@ -137,6 +137,8 @@ impl<'a> Parser<'a> {
         let mut items = Vec::new();
         let mut pending_annotations: Vec<Annotation> = Vec::new();
         let mut is_tool = false;
+        let mut is_abstract = false;
+        let mut is_static_unload = false;
 
         loop {
             self.skip_newlines();
@@ -158,6 +160,10 @@ impl<'a> Parser<'a> {
                     if let Some(ann) = self.parse_annotation() {
                         if ann == Annotation::Tool {
                             is_tool = true;
+                        } else if ann == Annotation::Abstract {
+                            is_abstract = true;
+                        } else if ann == Annotation::StaticUnload {
+                            is_static_unload = true;
                         } else {
                             pending_annotations.push(ann);
                         }
@@ -180,7 +186,7 @@ impl<'a> Parser<'a> {
             }
         }
 
-        File { span: Span::new(self.file.clone(), span.line, span.col, 0), class_name, extends, items, is_tool }
+        File { span: Span::new(self.file.clone(), span.line, span.col, 0), class_name, extends, items, is_tool, is_abstract, is_static_unload }
     }
 
     fn parse_annotation(&mut self) -> Option<Annotation> {
@@ -265,6 +271,8 @@ impl<'a> Parser<'a> {
             "export_global_dir" => Some(Annotation::ExportGlobalDir),
             "onready" => Some(Annotation::OnReady),
             "tool" => Some(Annotation::Tool),
+            "abstract" => Some(Annotation::Abstract),
+            "static_unload" => Some(Annotation::StaticUnload),
             "warning_ignore" => {
                 self.eat(&Token::LParen);
                 let w = match self.peek().clone() {
@@ -1254,6 +1262,11 @@ impl<'a> Parser<'a> {
             Token::FloatLit(f) => { self.advance(); Expr { span, inferred_type: None, kind: ExprKind::FloatLit(f) } }
             Token::StringLit(s) => { self.advance(); Expr { span, inferred_type: None, kind: ExprKind::StringLit(s) } }
             Token::BoolLit(b) => { self.advance(); Expr { span, inferred_type: None, kind: ExprKind::BoolLit(b) } }
+            Token::Amp if matches!(self.peek_at(1), Token::StringLit(_)) => {
+                self.advance(); // consume &
+                let s = if let Token::StringLit(s) = self.peek().clone() { self.advance(); s } else { String::new() };
+                Expr { span, inferred_type: None, kind: ExprKind::StringNameLit(s) }
+            }
             Token::Null => { self.advance(); Expr { span, inferred_type: None, kind: ExprKind::Null } }
             Token::SelfKw => { self.advance(); Expr { span, inferred_type: None, kind: ExprKind::SelfExpr } }
             Token::Super => { self.advance(); Expr { span, inferred_type: None, kind: ExprKind::SuperExpr } }

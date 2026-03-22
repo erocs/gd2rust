@@ -238,24 +238,26 @@ fn test_gdext_coroutines_dep_not_duplicated() {
 // ── Group D — Diagnostics for unsupported patterns ───────────────────────────
 
 #[test]
-fn test_await_callable_call_emits_todo_comment() {
+fn test_await_callable_call_emits_co_await() {
+    // Phase 17: await callable.call() now emits co_await! instead of a TODO stub
     let (src, _errors) = full_pipeline_with_errors(
         "extends Node\nvar cb: Callable\nfunc f():\n    var x = await cb.call()\n",
     );
     assert!(
-        src.source.contains("// TODO"),
-        "expected '// TODO' comment for Callable.call() await:\n{}", src.source
+        src.source.contains("co_await!"),
+        "expected 'co_await!' for Callable.call() await:\n{}", src.source
     );
 }
 
 #[test]
-fn test_await_callable_call_is_unsupported_construct() {
-    let (_src, errors) = full_pipeline_with_errors(
+fn test_await_callable_call_no_longer_unsupported_construct() {
+    // Phase 17: await callable.call() no longer emits UnsupportedConstruct
+    let (src, _errors) = full_pipeline_with_errors(
         "extends Node\nvar cb: Callable\nfunc f():\n    var x = await cb.call()\n",
     );
     assert!(
-        errors.iter().any(|e| matches!(e, CodegenError::UnsupportedConstruct { .. })),
-        "expected UnsupportedConstruct error for Callable.call() await; errors: {:?}", errors
+        !src.source.contains("// TODO: manual await conversion needed"),
+        "await callable.call() must not emit TODO stub:\n{}", src.source
     );
 }
 

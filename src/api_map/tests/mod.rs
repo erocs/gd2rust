@@ -128,3 +128,9 @@ mod method_transform3d;
 mod method_vector4i;
 mod array_functional;
 mod color_extended;
+
+// ── Phase 17 tests ────────────────────────────────────────────────────────────
+mod free_misc_phase17;
+mod method_string_phase17;
+mod method_array_phase17;
+mod method_dict_phase17;

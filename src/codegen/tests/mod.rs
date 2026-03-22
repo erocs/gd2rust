@@ -108,3 +108,9 @@ mod generate_geometry_apis;
 
 // ── Phase 16 tests ────────────────────────────────────────────────────────────
 mod generate_property_accessors;
+
+// ── Phase 17 tests ────────────────────────────────────────────────────────────
+mod generate_stringname;
+mod generate_multiline_string;
+mod generate_annotations_phase17;
+mod generate_await_callable;

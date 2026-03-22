@@ -154,6 +154,8 @@ impl<'a> Inferrer<'a> {
         }
 
         let is_tool = file.is_tool;
+        let is_abstract = file.is_abstract;
+        let is_static_unload = file.is_static_unload;
 
         // Pre-pass 1: collect explicitly annotated function signatures
         for item in &file.items {
@@ -188,7 +190,7 @@ impl<'a> Inferrer<'a> {
             .map(|item| self.process_item(item))
             .collect();
 
-        File { span, class_name, extends, items, is_tool }
+        File { span, class_name, extends, items, is_tool, is_abstract, is_static_unload }
     }
 
     // ── Type resolution ───────────────────────────────────────────────────────
@@ -621,6 +623,7 @@ impl<'a> Inferrer<'a> {
             ExprKind::IntLit(v)    => (ExprKind::IntLit(v),    InferredType::Int),
             ExprKind::FloatLit(v)  => (ExprKind::FloatLit(v),  InferredType::Float),
             ExprKind::StringLit(v) => (ExprKind::StringLit(v), InferredType::GdString),
+            ExprKind::StringNameLit(v) => (ExprKind::StringNameLit(v), InferredType::StringName),
             ExprKind::BoolLit(v)   => (ExprKind::BoolLit(v),   InferredType::Bool),
             ExprKind::Null         => (ExprKind::Null,          InferredType::Variant),
 

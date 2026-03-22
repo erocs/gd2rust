@@ -124,38 +124,15 @@ fn test_len_call_mapped_not_verbatim() {
 }
 
 #[test]
-fn test_unsupported_construct_emits_todo_comment() {
-    // Lambda / anonymous function expressions (`func(): ...`) are not supported
-    // in phase 1 — codegen must emit a `// TODO: <description>` comment at the
-    // relevant site and continue without a fatal error.
-    let (src, errors) = {
-        let registry = ClassRegistry::build(RegistryConfig::builtin_only()).unwrap();
-        let (tokens, _) = lex(
-            "extends Node\nvar f = func(): pass\n",
-            PathBuf::from("test.gd"),
-        );
-        let (file, _) = parse(&tokens);
-        let infer_result = infer(file, &registry);
-        generate(
-            &infer_result.file,
-            &infer_result.type_env,
-            &RustGdextTypeMap,
-            &RustGdextApiMap,
-            &HashSet::new(),
-        )
-    };
-    // Must be non-fatal — file generation continues
+fn test_lambda_as_field_default_now_supported() {
+    // Phase 17: lambda as field default is now supported — emits Callable::from_fn
+    let src = full_pipeline("extends Node\nvar f: Callable = func(): pass\n");
     assert!(
-        !errors.iter().any(|e| e.is_fatal()),
-        "lambda expression must produce a non-fatal UnsupportedConstruct, not a fatal error"
+        src.source.contains("Callable::from_fn"),
+        "lambda field default must emit Callable::from_fn; source:\n{}", src.source
     );
     assert!(
-        errors.iter().any(|e| matches!(e, CodegenError::UnsupportedConstruct { .. })),
-        "expected UnsupportedConstruct error for lambda expression"
-    );
-    // The emitted source must contain a TODO comment in place of the unsupported construct
-    assert!(
-        src.source.contains("// TODO"),
-        "unsupported construct must emit a // TODO comment; source:\n{}", src.source
+        !src.source.contains("// TODO: unsupported default value"),
+        "lambda field default must not emit TODO; source:\n{}", src.source
     );
 }

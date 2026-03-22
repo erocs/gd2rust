@@ -341,6 +341,9 @@ impl Lexer {
         match c {
             'a'..='z' | 'A'..='Z' | '_' => self.lex_ident_or_keyword(start_line, start_col),
             '0'..='9' => self.lex_number(start_line, start_col),
+            '"' if self.peek_at(1) == Some('"') && self.peek_at(2) == Some('"') => {
+                self.lex_triple_string(start_line, start_col);
+            }
             '"' | '\'' => self.lex_string(start_line, start_col),
             '@' => self.lex_annotation(start_line, start_col),
 
@@ -738,6 +741,52 @@ impl Lexer {
             let len = (self.pos - token_start) as u32;
             self.errors.push(LexError {
                 message: "unterminated string literal".to_string(),
+                span: self.span(start_line, start_col, len.max(1)),
+            });
+        }
+
+        let len = (self.pos - token_start) as u32;
+        let span = self.span(start_line, start_col, len);
+        self.tokens.push(Spanned::new(Token::StringLit(value), span));
+    }
+
+    fn lex_triple_string(&mut self, start_line: u32, start_col: u32) {
+        let token_start = self.pos;
+        // consume the opening """
+        self.pos += 3;
+        self.col += 3;
+
+        let mut value = String::new();
+        let mut terminated = false;
+
+        while self.pos < self.chars.len() {
+            // Check for closing """
+            if self.chars[self.pos] == '"'
+                && self.peek_at(1) == Some('"')
+                && self.peek_at(2) == Some('"')
+            {
+                self.pos += 3;
+                self.col += 3;
+                terminated = true;
+                break;
+            }
+            let c = self.chars[self.pos];
+            if c == '\n' {
+                value.push('\n');
+                self.pos += 1;
+                self.line += 1;
+                self.col = 1;
+            } else {
+                value.push(c);
+                self.pos += 1;
+                self.col += 1;
+            }
+        }
+
+        if !terminated {
+            let len = (self.pos - token_start) as u32;
+            self.errors.push(LexError {
+                message: "unterminated triple-quoted string literal".to_string(),
                 span: self.span(start_line, start_col, len.max(1)),
             });
         }

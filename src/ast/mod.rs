@@ -16,6 +16,8 @@ pub struct File {
     pub extends: Option<Spanned<String>>,
     pub items: Vec<Item>,
     pub is_tool: bool,
+    pub is_abstract: bool,
+    pub is_static_unload: bool,
 }
 
 // ── Top-Level Items ───────────────────────────────────────────────────────────
@@ -189,6 +191,8 @@ pub enum Annotation {
     ExportGlobalDir,
     Tool,
     OnReady,
+    Abstract,
+    StaticUnload,
     WarningIgnore(String),
     Unknown {
         name: String,
@@ -327,6 +331,7 @@ pub enum ExprKind {
     IntLit(i64),
     FloatLit(f64),
     StringLit(String),
+    StringNameLit(String),
     BoolLit(bool),
     Null,
 

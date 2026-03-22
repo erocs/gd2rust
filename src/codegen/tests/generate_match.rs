@@ -138,3 +138,51 @@ fn test_match_in_function_body() {
         "expected 'match x' inside fn do_match body:\n{}", src.source
     );
 }
+
+// ── Phase 17: Negative literal match patterns ─────────────────────────────────
+
+#[test]
+fn test_negative_int_match_pattern_emits_negative_literal() {
+    let src = full_pipeline(
+        "extends Node\nfunc check(x: int) -> void:\n    match x:\n        -1:\n            pass\n        _:\n            pass\n"
+    );
+    assert!(
+        src.source.contains("-1 =>"),
+        "expected '-1 =>' for negative int match pattern:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_negative_int_match_pattern_no_unsupported_construct() {
+    let src = full_pipeline(
+        "extends Node\nfunc check(x: int) -> void:\n    match x:\n        -1:\n            pass\n        _:\n            pass\n"
+    );
+    assert!(
+        !src.source.contains("complex literal match pattern"),
+        "negative int match should not emit UnsupportedConstruct message:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_negative_float_match_pattern_emits_negative_literal() {
+    let src = full_pipeline(
+        "extends Node\nfunc check(x: float) -> void:\n    match x:\n        -1.5:\n            pass\n        _:\n            pass\n"
+    );
+    assert!(
+        src.source.contains("-1.5 =>") || src.source.contains("-1.5_f"),
+        "expected '-1.5' for negative float match pattern:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_negative_match_pattern_not_wildcard() {
+    // Must emit the actual value, not fall through to wildcard _
+    let src = full_pipeline(
+        "extends Node\nfunc check(x: int) -> void:\n    match x:\n        -42:\n            pass\n        _:\n            pass\n"
+    );
+    // Count occurrences: we expect "-42 =>" not just more "_"
+    assert!(
+        src.source.contains("-42"),
+        "expected '-42' literal in match arm (not wildcard):\n{}", src.source
+    );
+}
