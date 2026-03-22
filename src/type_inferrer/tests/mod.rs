@@ -92,3 +92,8 @@ mod string_format_tests;
 
 // ── Phase 7 tests ─────────────────────────────────────────────────────────────
 mod inner_class_method_tests;
+
+// ── Phase 11 tests ────────────────────────────────────────────────────────────
+mod narrowing_tests;
+mod optional_type_tests;
+mod cross_file_resolution_tests;

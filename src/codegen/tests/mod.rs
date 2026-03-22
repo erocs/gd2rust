@@ -96,3 +96,6 @@ mod generate_string_format;
 // ── Phase 8 tests ─────────────────────────────────────────────────────────────
 mod generate_slice;
 mod generate_annotations_extended;
+
+// ── Phase 11 tests ────────────────────────────────────────────────────────────
+mod generate_optional;

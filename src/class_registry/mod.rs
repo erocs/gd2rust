@@ -175,7 +175,11 @@ impl ClassRegistry {
             }]),
         };
 
-        // ── Scan source files ─────────────────────────────────────────────────
+        // ── Scan source files (two-pass) ─────────────────────────────────────
+        // First pass: register class names and extends so the base-validation
+        // step can see all user classes.  Second pass (below) fills in methods
+        // and properties via a full AST parse.
+        let mut source_contents: Vec<(PathBuf, String)> = vec![];
         for file in &config.source_files {
             match std::fs::read_to_string(file) {
                 Err(e) => errors.push(RegistryError::ScanFailed {
@@ -186,6 +190,7 @@ impl ClassRegistry {
                     if let Some(entry) = scan_gd_file(file, &content) {
                         classes.insert(entry.name.clone(), entry);
                     }
+                    source_contents.push((file.clone(), content));
                 }
             }
         }
@@ -209,11 +214,21 @@ impl ClassRegistry {
             }
         }
 
-        if errors.is_empty() {
-            Ok(ClassRegistry { classes, version })
-        } else {
-            Err(errors)
+        if !errors.is_empty() {
+            return Err(errors);
         }
+
+        // ── Second pass: populate methods and properties via full AST parse ───
+        for (file, content) in &source_contents {
+            if let Some(full_entry) = scan_gd_file_full(file, content) {
+                if let Some(entry) = classes.get_mut(&full_entry.name) {
+                    entry.methods = full_entry.methods;
+                    entry.properties = full_entry.properties;
+                }
+            }
+        }
+
+        Ok(ClassRegistry { classes, version })
     }
 
     /// Internal constructor used by test helpers to build a filtered registry.
@@ -485,6 +500,108 @@ fn parse_api_json(
     }
 
     Ok((classes, version))
+}
+
+/// Full GDScript scanner: lex + parse the file and extract methods and properties
+/// in addition to the class_name/extends header.
+fn scan_gd_file_full(file: &PathBuf, content: &str) -> Option<ClassEntry> {
+    let (tokens, _) = crate::lexer::lex(content, file.clone());
+    let (ast_file, _) = crate::parser::parse(&tokens);
+
+    let class_name = ast_file.class_name.as_ref()?.value.clone();
+    let extends = ast_file.extends.as_ref().map(|s| s.value.clone());
+
+    let methods: Vec<MethodEntry> = ast_file.items.iter()
+        .filter_map(|item| {
+            if let crate::ast::Item::Func(func) = item {
+                let params: Vec<ParamEntry> = func.params.iter()
+                    .map(|p| ParamEntry {
+                        name: p.name.value.clone(),
+                        ty: p.type_hint.as_ref()
+                            .map(|th| resolve_type_name(th.name()))
+                            .unwrap_or(InferredType::Variant),
+                    })
+                    .collect();
+                let return_type = func.return_type.as_ref()
+                    .map(|rt| resolve_type_name(rt.name()))
+                    .unwrap_or(InferredType::Void);
+                Some(MethodEntry {
+                    name: func.name.value.clone(),
+                    params,
+                    return_type,
+                    is_virtual: false,
+                    is_required: false,
+                    is_static: func.is_static,
+                })
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    let properties: Vec<PropertyEntry> = ast_file.items.iter()
+        .filter_map(|item| {
+            if let crate::ast::Item::ClassVar(var) = item {
+                let ty = var.type_hint.as_ref()
+                    .map(|th| resolve_type_name(th.name()))
+                    .unwrap_or(InferredType::Variant);
+                Some(PropertyEntry {
+                    name: var.name.value.clone(),
+                    ty,
+                    is_readonly: false,
+                })
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    Some(ClassEntry {
+        name: class_name,
+        parent: extends,
+        methods,
+        properties,
+        signals: vec![],
+        source: ClassSource::UserDefined { file: file.clone() },
+        is_singleton: false,
+    })
+}
+
+/// Resolve a GDScript type name string to `InferredType` using only built-in
+/// knowledge (no ClassRegistry available at scan time).  Unknown names become
+/// `Class(name)` so that user-class references remain typed.
+fn resolve_type_name(name: &str) -> InferredType {
+    match name {
+        "int"           => InferredType::Int,
+        "float"         => InferredType::Float,
+        "bool"          => InferredType::Bool,
+        "String"        => InferredType::GdString,
+        "StringName"    => InferredType::StringName,
+        "NodePath"      => InferredType::NodePath,
+        "Vector2"       => InferredType::Vector2,
+        "Vector2i"      => InferredType::Vector2i,
+        "Vector3"       => InferredType::Vector3,
+        "Vector3i"      => InferredType::Vector3i,
+        "Vector4"       => InferredType::Vector4,
+        "Color"         => InferredType::Color,
+        "Rect2"         => InferredType::Rect2,
+        "Rect2i"        => InferredType::Rect2i,
+        "Transform2D"   => InferredType::Transform2D,
+        "Transform3D"   => InferredType::Transform3D,
+        "Basis"         => InferredType::Basis,
+        "Quaternion"    => InferredType::Quaternion,
+        "Plane"         => InferredType::Plane,
+        "AABB"          => InferredType::Aabb,
+        "Projection"    => InferredType::Projection,
+        "Array"         => InferredType::UntypedArray,
+        "Dictionary"    => InferredType::Dictionary,
+        "Callable"      => InferredType::Callable,
+        "Signal"        => InferredType::Signal,
+        "RID"           => InferredType::Rid,
+        "Variant"       => InferredType::Variant,
+        "void"          => InferredType::Void,
+        other           => InferredType::Class(other.to_string()),
+    }
 }
 
 /// Minimal GDScript scanner: extract `class_name` and `extends` from a .gd file.

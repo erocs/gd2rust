@@ -305,7 +305,18 @@ impl<'a> Inferrer<'a> {
         let init_ann = var.default_value.take().map(|e| self.annotate_expr(e));
 
         let ty = if let Some(ref th) = var.type_hint {
-            self.resolve_type(th)
+            let resolved = self.resolve_type(th);
+            // Wrap in Optional when the default value is a null literal and the
+            // resolved type is a class (primitives cannot be null in well-typed GDScript).
+            if let InferredType::Class(_) = &resolved {
+                if matches!(init_ann.as_ref().map(|e| &e.kind), Some(ExprKind::Null)) {
+                    InferredType::Optional(Box::new(resolved))
+                } else {
+                    resolved
+                }
+            } else {
+                resolved
+            }
         } else if let Some(ref init) = init_ann {
             init.inferred_type.clone().unwrap_or(InferredType::Variant)
         } else {
@@ -460,16 +471,85 @@ impl<'a> Inferrer<'a> {
 
     fn process_if(&mut self, s: IfStmt) -> IfStmt {
         let condition = self.annotate_expr(s.condition);
+
+        // Derive shadow bindings for then/else bodies from the condition.
+        let (then_narrowings, else_narrowings) = self.extract_narrowings(&condition);
+
+        // Then-body runs with narrowed bindings in a new scope.
+        self.local_scopes.push(then_narrowings);
         let then_body = s.then_body.into_iter().map(|st| self.process_stmt(st)).collect();
+        self.local_scopes.pop();
+
+        // Elif branches get no narrowing from the outer condition.
         let elif_branches = s.elif_branches.into_iter().map(|b| ElifBranch {
             span: b.span,
             condition: self.annotate_expr(b.condition),
             body: b.body.into_iter().map(|st| self.process_stmt(st)).collect(),
         }).collect();
-        let else_body = s.else_body.map(|stmts|
-            stmts.into_iter().map(|st| self.process_stmt(st)).collect()
-        );
+
+        // Else-body runs with inverse (else) narrowings in a new scope.
+        let else_body = s.else_body.map(|stmts| {
+            self.local_scopes.push(else_narrowings);
+            let body = stmts.into_iter().map(|st| self.process_stmt(st)).collect();
+            self.local_scopes.pop();
+            body
+        });
+
         IfStmt { condition, then_body, elif_branches, else_body }
+    }
+
+    /// Inspect an already-annotated condition expression and return shadow bindings
+    /// to apply inside the then-body (first return) and else-body (second return).
+    ///
+    /// Handles:
+    ///   `x is T`       → then: x → Class("T")
+    ///   `x is not T`   → else: x → Class("T")
+    ///   `x != null`    → then: x → unwrapped inner type (if x is Optional)
+    ///   `x == null`    → else: x → unwrapped inner type (if x is Optional)
+    fn extract_narrowings(&self, cond: &Expr) -> (HashMap<String, InferredType>, HashMap<String, InferredType>) {
+        let empty = HashMap::new;
+        if let ExprKind::BinOp(lhs, op, rhs) = &cond.kind {
+            match op {
+                BinOp::Is => {
+                    if let (ExprKind::Name(var), ExprKind::Name(ty_name)) = (&lhs.kind, &rhs.kind) {
+                        let mut then_m = HashMap::new();
+                        then_m.insert(var.clone(), InferredType::Class(ty_name.clone()));
+                        return (then_m, empty());
+                    }
+                }
+                BinOp::IsNot => {
+                    if let (ExprKind::Name(var), ExprKind::Name(ty_name)) = (&lhs.kind, &rhs.kind) {
+                        let mut else_m = HashMap::new();
+                        else_m.insert(var.clone(), InferredType::Class(ty_name.clone()));
+                        return (empty(), else_m);
+                    }
+                }
+                BinOp::Ne => {
+                    if matches!(rhs.kind, ExprKind::Null) {
+                        if let ExprKind::Name(var) = &lhs.kind {
+                            if let Some(InferredType::Optional(inner)) = &lhs.inferred_type {
+                                let mut then_m = HashMap::new();
+                                then_m.insert(var.clone(), *inner.clone());
+                                return (then_m, empty());
+                            }
+                        }
+                    }
+                }
+                BinOp::Eq => {
+                    if matches!(rhs.kind, ExprKind::Null) {
+                        if let ExprKind::Name(var) = &lhs.kind {
+                            if let Some(InferredType::Optional(inner)) = &lhs.inferred_type {
+                                let mut else_m = HashMap::new();
+                                else_m.insert(var.clone(), *inner.clone());
+                                return (empty(), else_m);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        (empty(), empty())
     }
 
     fn process_while(&mut self, s: WhileStmt) -> WhileStmt {
@@ -723,8 +803,21 @@ impl<'a> Inferrer<'a> {
                 let callee_ann = Expr { span: callee_span, inferred_type: Some(InferredType::Variant), kind: ExprKind::Name(name) };
                 (callee_ann, InferredType::Variant)
             }
+            ExprKind::Attribute(obj, method_name) => {
+                // Method call: resolve return type from the registry.
+                let obj_ann = Box::new(self.annotate_expr(*obj));
+                let obj_ty = obj_ann.inferred_type.clone().unwrap_or(InferredType::Variant);
+                let ret_ty = self.resolve_method_return(&obj_ty, &method_name.value);
+                let callee_ann = Expr {
+                    span: callee_span,
+                    inferred_type: Some(InferredType::Callable),
+                    kind: ExprKind::Attribute(obj_ann, method_name),
+                };
+                (callee_ann, ret_ty)
+            }
+
             other => {
-                // Method call or complex callee — annotate normally
+                // Complex callee (e.g. subscript call) — annotate normally, return Variant.
                 let callee_ann = self.annotate_expr(Expr { span: callee_span, inferred_type: None, kind: other });
                 (callee_ann, InferredType::Variant)
             }
@@ -767,7 +860,13 @@ impl<'a> Inferrer<'a> {
     }
 
     fn lookup_attr(&mut self, obj_ty: &InferredType, attr: &str, span: &Span) -> InferredType {
-        if let InferredType::Class(class) = obj_ty {
+        // Unwrap Optional so that attribute access on a narrowed (or un-guarded) optional
+        // still resolves rather than falling through to Variant.
+        let effective_ty = match obj_ty {
+            InferredType::Optional(inner) => inner.as_ref(),
+            other => other,
+        };
+        if let InferredType::Class(class) = effective_ty {
             if let Some(prop) = self.registry.resolve_property(class, attr) {
                 return prop.ty.clone();
             }
@@ -777,6 +876,21 @@ impl<'a> Inferrer<'a> {
             ));
         }
         InferredType::Variant
+    }
+
+    /// Resolve the return type of a method call on a receiver whose type is known.
+    /// Walks the inheritance chain via the registry; returns Variant if not found.
+    fn resolve_method_return(&self, obj_ty: &InferredType, method_name: &str) -> InferredType {
+        let class = match obj_ty {
+            InferredType::Class(c) => c.as_str(),
+            InferredType::Optional(inner) => {
+                if let InferredType::Class(c) = inner.as_ref() { c.as_str() } else { return InferredType::Variant; }
+            }
+            _ => return InferredType::Variant,
+        };
+        self.registry.resolve_method(class, method_name)
+            .map(|m| m.return_type.clone())
+            .unwrap_or(InferredType::Variant)
     }
 
     fn subscript_elem_type(&self, ty: &InferredType) -> InferredType {
