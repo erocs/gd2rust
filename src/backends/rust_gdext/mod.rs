@@ -167,273 +167,186 @@ const INPUT_SINGLETON_METHODS: &[&str] = &[
     "set_action_deadzone",
 ];
 
+/// Look up a GDScript name in a static `(gdscript_name, rust_expression)` table.
+/// Returns a `MappedCall` wrapping the matched template, or `None`.
+fn table_lookup(table: &[(&str, &str)], key: &str) -> Option<MappedCall> {
+    table.iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, expr)| MappedCall::new(*expr))
+}
+
 /// Known Node self-methods dispatched through `self.base()` / `self.base_mut()`.
 fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "get_node" =>
-            MappedCall::new("self.base().get_node_as::<Node>({0})"),
-        "get_node_or_null" =>
-            MappedCall::new("self.base().try_get_node_as::<Node>({0})"),
-        "has_node" =>
-            MappedCall::new("self.base().has_node({0}.into())"),
-        "add_child" =>
-            MappedCall::new("self.base_mut().add_child({0})"),
-        "remove_child" =>
-            MappedCall::new("self.base_mut().remove_child({0})"),
-        "queue_free" =>
-            MappedCall::new("self.base_mut().queue_free()"),
-        "get_parent" =>
-            MappedCall::new("self.base().get_parent()"),
-        "get_tree" =>
-            MappedCall::new("self.base().get_tree()"),
-        "get_viewport" =>
-            MappedCall::new("self.base().get_viewport()"),
-        "emit_signal" => {
-            // arg 0: signal name → .into()
-            // args 1..N: data → .to_variant()
-            let data_args: Vec<String> = (1..arg_types.len())
-                .map(|i| format!("{{{i}}}.to_variant()"))
-                .collect();
-            let payload = if data_args.is_empty() {
-                "&[]".to_string()
-            } else {
-                format!("&[{}]", data_args.join(", "))
-            };
-            MappedCall::new(format!("self.base_mut().emit_signal({{0}}.into(), {payload})"))
-        }
-        "connect" =>
-            MappedCall::new("self.base_mut().connect({0}.into(), {1})"),
-        "disconnect" =>
-            MappedCall::new("self.base_mut().disconnect({0}.into(), {1})"),
-        // ── Phase 9: extended Node methods ────────────────────────────────────
-        "set_name" =>
-            MappedCall::new("self.base_mut().set_name({0}.into())"),
-        "get_name" =>
-            MappedCall::new("self.base().get_name()"),
-        "find_child" =>
-            MappedCall::new("self.base().find_child({0}.into())"),
-        "get_child_count" =>
-            MappedCall::new("self.base().get_child_count()"),
-        "get_child" =>
-            MappedCall::new("self.base().get_child({0})"),
-        "is_inside_tree" =>
-            MappedCall::new("self.base().is_inside_tree()"),
-        "set_process" =>
-            MappedCall::new("self.base_mut().set_process({0})"),
-        "set_physics_process" =>
-            MappedCall::new("self.base_mut().set_physics_process({0})"),
-        // ── Phase 12: Node2D / Node3D spatial methods ──────────────────────────
-        "get_position" =>
-            MappedCall::new("self.base().get_position()"),
-        "set_position" =>
-            MappedCall::new("self.base_mut().set_position({0})"),
-        "get_rotation" =>
-            MappedCall::new("self.base().get_rotation()"),
-        "set_rotation" =>
-            MappedCall::new("self.base_mut().set_rotation({0})"),
-        "get_scale" =>
-            MappedCall::new("self.base().get_scale()"),
-        "set_scale" =>
-            MappedCall::new("self.base_mut().set_scale({0})"),
-        "get_global_position" =>
-            MappedCall::new("self.base().get_global_position()"),
-        "set_global_position" =>
-            MappedCall::new("self.base_mut().set_global_position({0})"),
-        "translate" =>
-            MappedCall::new("self.base_mut().translate({0})"),
-        "rotate" =>
-            MappedCall::new("self.base_mut().rotate({0})"),
-        "look_at" =>
-            MappedCall::new("self.base_mut().look_at({0})"),
-        "to_local" =>
-            MappedCall::new("self.base().to_local({0})"),
-        "to_global" =>
-            MappedCall::new("self.base().to_global({0})"),
-        // ── Phase 12: CharacterBody2D / CharacterBody3D movement API ───────────
-        "move_and_slide" =>
-            MappedCall::new("self.base_mut().move_and_slide()"),
-        "move_and_collide" =>
-            MappedCall::new("self.base_mut().move_and_collide({0})"),
-        "is_on_floor" =>
-            MappedCall::new("self.base().is_on_floor()"),
-        "is_on_wall" =>
-            MappedCall::new("self.base().is_on_wall()"),
-        "is_on_ceiling" =>
-            MappedCall::new("self.base().is_on_ceiling()"),
-        "get_slide_collision_count" =>
-            MappedCall::new("self.base().get_slide_collision_count()"),
-        "get_last_slide_collision" =>
-            MappedCall::new("self.base().get_last_slide_collision()"),
-        "get_floor_normal" =>
-            MappedCall::new("self.base().get_floor_normal()"),
-        "get_wall_normal" =>
-            MappedCall::new("self.base().get_wall_normal()"),
-        "apply_floor_snap" =>
-            MappedCall::new("self.base_mut().apply_floor_snap()"),
-        // ── Phase 12: Area2D / Area3D overlap queries ──────────────────────────
-        "get_overlapping_bodies" =>
-            MappedCall::new("self.base().get_overlapping_bodies()"),
-        "get_overlapping_areas" =>
-            MappedCall::new("self.base().get_overlapping_areas()"),
-        "has_overlapping_bodies" =>
-            MappedCall::new("self.base().has_overlapping_bodies()"),
-        "has_overlapping_areas" =>
-            MappedCall::new("self.base().has_overlapping_areas()"),
-        "set_monitoring" =>
-            MappedCall::new("self.base_mut().set_monitoring({0})"),
-        "set_monitorable" =>
-            MappedCall::new("self.base_mut().set_monitorable({0})"),
-        // ── Phase 13: RigidBody2D / RigidBody3D physics API ───────────────────
-        "apply_central_impulse" =>
-            MappedCall::new("self.base_mut().apply_central_impulse({0})"),
-        "apply_impulse" =>
-            MappedCall::new("self.base_mut().apply_impulse({0}, {1})"),
-        "apply_central_force" =>
-            MappedCall::new("self.base_mut().apply_central_force({0})"),
-        "apply_force" =>
-            MappedCall::new("self.base_mut().apply_force({0}, {1})"),
-        "apply_torque" =>
-            MappedCall::new("self.base_mut().apply_torque({0})"),
-        "apply_torque_impulse" =>
-            MappedCall::new("self.base_mut().apply_torque_impulse({0})"),
-        "get_linear_velocity" =>
-            MappedCall::new("self.base().get_linear_velocity()"),
-        "set_linear_velocity" =>
-            MappedCall::new("self.base_mut().set_linear_velocity({0})"),
-        "get_angular_velocity" =>
-            MappedCall::new("self.base().get_angular_velocity()"),
-        "set_angular_velocity" =>
-            MappedCall::new("self.base_mut().set_angular_velocity({0})"),
-        "get_gravity_scale" =>
-            MappedCall::new("self.base().get_gravity_scale()"),
-        "set_gravity_scale" =>
-            MappedCall::new("self.base_mut().set_gravity_scale({0})"),
-        // ── Phase 13: UI / Label / RichTextLabel / CanvasItem methods ─────────
-        "set_text" =>
-            MappedCall::new("self.base_mut().set_text({0}.into())"),
-        "get_text" =>
-            MappedCall::new("self.base().get_text()"),
-        "append_text" =>
-            MappedCall::new("self.base_mut().append_text({0}.into())"),
-        "show" =>
-            MappedCall::new("self.base_mut().show()"),
-        "hide" =>
-            MappedCall::new("self.base_mut().hide()"),
-        "set_visible" =>
-            MappedCall::new("self.base_mut().set_visible({0})"),
-        "is_visible" =>
-            MappedCall::new("self.base().is_visible()"),
-        "clear" =>
-            MappedCall::new("self.base_mut().clear()"),
-        // ── Phase 14: Sprite2D methods ─────────────────────────────────────────
-        "set_texture" =>
-            MappedCall::new("self.base_mut().set_texture({0})"),
-        "get_texture" =>
-            MappedCall::new("self.base().get_texture()"),
-        "set_frame" =>
-            MappedCall::new("self.base_mut().set_frame({0})"),
-        "get_frame" =>
-            MappedCall::new("self.base().get_frame()"),
-        "set_flip_h" =>
-            MappedCall::new("self.base_mut().set_flip_h({0})"),
-        "get_flip_h" =>
-            MappedCall::new("self.base().get_flip_h()"),
-        "set_flip_v" =>
-            MappedCall::new("self.base_mut().set_flip_v({0})"),
-        "get_flip_v" =>
-            MappedCall::new("self.base().get_flip_v()"),
-        // ── Phase 14: AnimatedSprite2D methods ────────────────────────────────
-        "set_animation" =>
-            MappedCall::new("self.base_mut().set_animation({0}.into())"),
-        "get_animation" =>
-            MappedCall::new("self.base().get_animation()"),
-        "play" =>
-            MappedCall::new("self.base_mut().play()"),
-        "stop" =>
-            MappedCall::new("self.base_mut().stop()"),
-        // ── Phase 14: Control / UI methods ────────────────────────────────────
-        "set_size" =>
-            MappedCall::new("self.base_mut().set_size({0})"),
-        "get_size" =>
-            MappedCall::new("self.base().get_size()"),
-        "set_custom_minimum_size" =>
-            MappedCall::new("self.base_mut().set_custom_minimum_size({0})"),
-        "grab_focus" =>
-            MappedCall::new("self.base_mut().grab_focus()"),
-        "release_focus" =>
-            MappedCall::new("self.base_mut().release_focus()"),
-        "has_focus" =>
-            MappedCall::new("self.base().has_focus()"),
-        _ => return None,
-    };
-    Some(mc)
+    // emit_signal builds its payload dynamically from the argument count.
+    if method == "emit_signal" {
+        let data_args: Vec<String> = (1..arg_types.len())
+            .map(|i| format!("{{{i}}}.to_variant()"))
+            .collect();
+        let payload = if data_args.is_empty() {
+            "&[]".to_string()
+        } else {
+            format!("&[{}]", data_args.join(", "))
+        };
+        return Some(MappedCall::new(format!(
+            "self.base_mut().emit_signal({{0}}.into(), {payload})"
+        )));
+    }
+    table_lookup(&[
+        // ── Core Node ──────────────────────────────────────────────────────────
+        ("get_node",           "self.base().get_node_as::<Node>({0})"),
+        ("get_node_or_null",   "self.base().try_get_node_as::<Node>({0})"),
+        ("has_node",           "self.base().has_node({0}.into())"),
+        ("add_child",          "self.base_mut().add_child({0})"),
+        ("remove_child",       "self.base_mut().remove_child({0})"),
+        ("queue_free",         "self.base_mut().queue_free()"),
+        ("get_parent",         "self.base().get_parent()"),
+        ("get_tree",           "self.base().get_tree()"),
+        ("get_viewport",       "self.base().get_viewport()"),
+        ("connect",            "self.base_mut().connect({0}.into(), {1})"),
+        ("disconnect",         "self.base_mut().disconnect({0}.into(), {1})"),
+        ("set_name",           "self.base_mut().set_name({0}.into())"),
+        ("get_name",           "self.base().get_name()"),
+        ("find_child",         "self.base().find_child({0}.into())"),
+        ("get_child_count",    "self.base().get_child_count()"),
+        ("get_child",          "self.base().get_child({0})"),
+        ("is_inside_tree",     "self.base().is_inside_tree()"),
+        ("set_process",        "self.base_mut().set_process({0})"),
+        ("set_physics_process","self.base_mut().set_physics_process({0})"),
+        // ── Node2D / Node3D spatial ────────────────────────────────────────────
+        ("get_position",       "self.base().get_position()"),
+        ("set_position",       "self.base_mut().set_position({0})"),
+        ("get_rotation",       "self.base().get_rotation()"),
+        ("set_rotation",       "self.base_mut().set_rotation({0})"),
+        ("get_scale",          "self.base().get_scale()"),
+        ("set_scale",          "self.base_mut().set_scale({0})"),
+        ("get_global_position","self.base().get_global_position()"),
+        ("set_global_position","self.base_mut().set_global_position({0})"),
+        ("translate",          "self.base_mut().translate({0})"),
+        ("rotate",             "self.base_mut().rotate({0})"),
+        ("look_at",            "self.base_mut().look_at({0})"),
+        ("to_local",           "self.base().to_local({0})"),
+        ("to_global",          "self.base().to_global({0})"),
+        // ── CharacterBody movement ─────────────────────────────────────────────
+        ("move_and_slide",           "self.base_mut().move_and_slide()"),
+        ("move_and_collide",         "self.base_mut().move_and_collide({0})"),
+        ("is_on_floor",              "self.base().is_on_floor()"),
+        ("is_on_wall",               "self.base().is_on_wall()"),
+        ("is_on_ceiling",            "self.base().is_on_ceiling()"),
+        ("get_slide_collision_count","self.base().get_slide_collision_count()"),
+        ("get_last_slide_collision", "self.base().get_last_slide_collision()"),
+        ("get_floor_normal",         "self.base().get_floor_normal()"),
+        ("get_wall_normal",          "self.base().get_wall_normal()"),
+        ("apply_floor_snap",         "self.base_mut().apply_floor_snap()"),
+        // ── Area2D / Area3D overlap ────────────────────────────────────────────
+        ("get_overlapping_bodies","self.base().get_overlapping_bodies()"),
+        ("get_overlapping_areas", "self.base().get_overlapping_areas()"),
+        ("has_overlapping_bodies","self.base().has_overlapping_bodies()"),
+        ("has_overlapping_areas", "self.base().has_overlapping_areas()"),
+        ("set_monitoring",        "self.base_mut().set_monitoring({0})"),
+        ("set_monitorable",       "self.base_mut().set_monitorable({0})"),
+        // ── RigidBody physics ──────────────────────────────────────────────────
+        ("apply_central_impulse", "self.base_mut().apply_central_impulse({0})"),
+        ("apply_impulse",         "self.base_mut().apply_impulse({0}, {1})"),
+        ("apply_central_force",   "self.base_mut().apply_central_force({0})"),
+        ("apply_force",           "self.base_mut().apply_force({0}, {1})"),
+        ("apply_torque",          "self.base_mut().apply_torque({0})"),
+        ("apply_torque_impulse",  "self.base_mut().apply_torque_impulse({0})"),
+        ("get_linear_velocity",   "self.base().get_linear_velocity()"),
+        ("set_linear_velocity",   "self.base_mut().set_linear_velocity({0})"),
+        ("get_angular_velocity",  "self.base().get_angular_velocity()"),
+        ("set_angular_velocity",  "self.base_mut().set_angular_velocity({0})"),
+        ("get_gravity_scale",     "self.base().get_gravity_scale()"),
+        ("set_gravity_scale",     "self.base_mut().set_gravity_scale({0})"),
+        // ── CanvasItem / Label / RichTextLabel / UI ────────────────────────────
+        ("set_text",              "self.base_mut().set_text({0}.into())"),
+        ("get_text",              "self.base().get_text()"),
+        ("append_text",           "self.base_mut().append_text({0}.into())"),
+        ("show",                  "self.base_mut().show()"),
+        ("hide",                  "self.base_mut().hide()"),
+        ("set_visible",           "self.base_mut().set_visible({0})"),
+        ("is_visible",            "self.base().is_visible()"),
+        ("clear",                 "self.base_mut().clear()"),
+        // ── Sprite2D ──────────────────────────────────────────────────────────
+        ("set_texture",  "self.base_mut().set_texture({0})"),
+        ("get_texture",  "self.base().get_texture()"),
+        ("set_frame",    "self.base_mut().set_frame({0})"),
+        ("get_frame",    "self.base().get_frame()"),
+        ("set_flip_h",   "self.base_mut().set_flip_h({0})"),
+        ("get_flip_h",   "self.base().get_flip_h()"),
+        ("set_flip_v",   "self.base_mut().set_flip_v({0})"),
+        ("get_flip_v",   "self.base().get_flip_v()"),
+        // ── AnimatedSprite2D ───────────────────────────────────────────────────
+        ("set_animation","self.base_mut().set_animation({0}.into())"),
+        ("get_animation","self.base().get_animation()"),
+        ("play",         "self.base_mut().play()"),
+        ("stop",         "self.base_mut().stop()"),
+        // ── Control / UI ──────────────────────────────────────────────────────
+        ("set_size",                "self.base_mut().set_size({0})"),
+        ("get_size",                "self.base().get_size()"),
+        ("set_custom_minimum_size", "self.base_mut().set_custom_minimum_size({0})"),
+        ("grab_focus",              "self.base_mut().grab_focus()"),
+        ("release_focus",           "self.base_mut().release_focus()"),
+        ("has_focus",               "self.base().has_focus()"),
+    ], method)
 }
 
 /// Map Callable value method calls.
 fn map_callable_method(method: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "is_valid"       => MappedCall::new("{self}.is_valid()"),
-        "call"           => {
-            if arg_types.is_empty() {
-                MappedCall::new("{self}.call(&[])")
-            } else {
-                let args: Vec<String> = (0..arg_types.len())
-                    .map(|i| format!("{{{i}}}.to_variant()"))
-                    .collect();
-                MappedCall::new(format!("{{self}}.call(&[{}])", args.join(", ")))
-            }
-        }
-        "call_deferred"  => MappedCall::new("{self}.call_deferred(&[])"),
-        "bind"           => MappedCall::new("{self}.bind(&[{0}.to_variant()])"),
-        "unbind"         => MappedCall::new("{self}.unbind({0})"),
-        _ => return None,
-    };
-    let _ = arg_types;
-    Some(mc)
+    // `call` builds its argument list dynamically.
+    if method == "call" {
+        return Some(if arg_types.is_empty() {
+            MappedCall::new("{self}.call(&[])")
+        } else {
+            let args: Vec<String> = (0..arg_types.len())
+                .map(|i| format!("{{{i}}}.to_variant()"))
+                .collect();
+            MappedCall::new(format!("{{self}}.call(&[{}])", args.join(", ")))
+        });
+    }
+    table_lookup(&[
+        ("is_valid",      "{self}.is_valid()"),
+        ("call_deferred", "{self}.call_deferred(&[])"),
+        ("bind",          "{self}.bind(&[{0}.to_variant()])"),
+        ("unbind",        "{self}.unbind({0})"),
+    ], method)
 }
 
 /// Map AudioStreamPlayer / AudioStreamPlayer2D / AudioStreamPlayer3D method calls.
-fn map_audio_player_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "play"           => MappedCall::new("{self}.play()"),
-        "stop"           => MappedCall::new("{self}.stop()"),
-        "is_playing"     => MappedCall::new("{self}.is_playing()"),
-        "set_volume_db"  => MappedCall::new("{self}.set_volume_db({0})"),
-        "get_volume_db"  => MappedCall::new("{self}.get_volume_db()"),
-        "set_pitch_scale" => MappedCall::new("{self}.set_pitch_scale({0})"),
-        "set_stream"     => MappedCall::new("{self}.set_stream({0})"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_audio_player_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("get_volume_db",  "{self}.get_volume_db()"),
+        ("is_playing",     "{self}.is_playing()"),
+        ("play",           "{self}.play()"),
+        ("set_pitch_scale","{self}.set_pitch_scale({0})"),
+        ("set_stream",     "{self}.set_stream({0})"),
+        ("set_volume_db",  "{self}.set_volume_db({0})"),
+        ("stop",           "{self}.stop()"),
+    ], method)
 }
 
 /// Map SceneTree method calls (accessed via get_tree(), not a Node self-method).
-fn map_scene_tree_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "change_scene_to_file"   => MappedCall::new("{self}.change_scene_to_file({0}.into())"),
-        "change_scene_to_packed" => MappedCall::new("{self}.change_scene_to_packed({0})"),
-        "reload_current_scene"   => MappedCall::new("{self}.reload_current_scene()"),
-        "quit"                   => MappedCall::new("{self}.quit()"),
-        "create_tween"           => MappedCall::new("{self}.create_tween()"),
-        "get_root"               => MappedCall::new("{self}.get_root()"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_scene_tree_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("change_scene_to_file",   "{self}.change_scene_to_file({0}.into())"),
+        ("change_scene_to_packed", "{self}.change_scene_to_packed({0})"),
+        ("create_tween",           "{self}.create_tween()"),
+        ("get_root",               "{self}.get_root()"),
+        ("quit",                   "{self}.quit()"),
+        ("reload_current_scene",   "{self}.reload_current_scene()"),
+    ], method)
 }
 
 /// Map Color value method calls.
-fn map_color_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "lerp"       => MappedCall::new("{self}.lerp({0}, {1})"),
-        "lightened"  => MappedCall::new("{self}.lightened({0})"),
-        "darkened"   => MappedCall::new("{self}.darkened({0})"),
-        "inverted"   => MappedCall::new("{self}.inverted()"),
-        "to_html"    => MappedCall::new("{self}.to_html({0})"),
-        "to_rgba32"  => MappedCall::new("{self}.to_rgba32()"),
-        "clamp"      => MappedCall::new("{self}.clamp({0}, {1})"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_color_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("clamp",     "{self}.clamp({0}, {1})"),
+        ("darkened",  "{self}.darkened({0})"),
+        ("inverted",  "{self}.inverted()"),
+        ("lerp",      "{self}.lerp({0}, {1})"),
+        ("lightened", "{self}.lightened({0})"),
+        ("to_html",   "{self}.to_html({0})"),
+        ("to_rgba32", "{self}.to_rgba32()"),
+    ], method)
 }
 
 /// Known singleton class names (other than Input which has its own table).
@@ -455,340 +368,301 @@ const SINGLETON_CLASSES: &[&str] = &[
 ];
 
 /// Map Vector2/3/4 method calls.
-fn map_vector_method(method: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        // Zero-arg methods
-        "normalized" | "length" | "length_squared" | "angle" | "abs" | "sign" => {
-            MappedCall::new(format!("{{self}}.{method}()"))
-        }
-        // One-arg methods
-        "dot" | "cross" | "rotated" | "distance_to" => {
-            MappedCall::new(format!("{{self}}.{method}({{0}})"))
-        }
-        // lerp takes (to, weight)
-        "lerp" => MappedCall::new(format!("{{self}}.{method}({{0}}, {{1}})")),
-        // Phase 10: extended vector methods — one-arg
-        "angle_to" | "direction_to" | "bounce" | "reflect" | "project" | "slide" => {
-            MappedCall::new(format!("{{self}}.{method}({{0}})"))
-        }
-        // Phase 10: move_toward takes (target, delta)
-        "move_toward" => MappedCall::new("{self}.move_toward({0}, {1})"),
-        _ => return None,
-    };
-    let _ = arg_types; // suppress unused warning
-    Some(mc)
+fn map_vector_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        // Zero-arg
+        ("abs",            "{self}.abs()"),
+        ("angle",          "{self}.angle()"),
+        ("length",         "{self}.length()"),
+        ("length_squared", "{self}.length_squared()"),
+        ("normalized",     "{self}.normalized()"),
+        ("sign",           "{self}.sign()"),
+        // One-arg
+        ("angle_to",    "{self}.angle_to({0})"),
+        ("bounce",      "{self}.bounce({0})"),
+        ("cross",       "{self}.cross({0})"),
+        ("direction_to","{self}.direction_to({0})"),
+        ("distance_to", "{self}.distance_to({0})"),
+        ("dot",         "{self}.dot({0})"),
+        ("project",     "{self}.project({0})"),
+        ("reflect",     "{self}.reflect({0})"),
+        ("rotated",     "{self}.rotated({0})"),
+        ("slide",       "{self}.slide({0})"),
+        // Two-arg
+        ("lerp",        "{self}.lerp({0}, {1})"),
+        ("move_toward", "{self}.move_toward({0}, {1})"),
+    ], method)
 }
 
 /// Map Array method calls.
-fn map_array_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "append" | "push_back" => MappedCall::new("{self}.push({0})"),
-        "pop_back"             => MappedCall::new("{self}.pop()"),
-        "pop_front"            => MappedCall::new("{self}.pop_front()"),
-        "push_front"           => MappedCall::new("{self}.push_front({0})"),
-        "size"                 => MappedCall::new("{self}.len()"),
-        "is_empty"             => MappedCall::new("{self}.is_empty()"),
-        "has"                  => MappedCall::new("{self}.contains({0})"),
-        "erase"                => MappedCall::new("{self}.erase({0})"),
-        "sort"                 => MappedCall::new("{self}.sort()"),
-        "reverse"              => MappedCall::new("{self}.reverse()"),
-        "clear"                => MappedCall::new("{self}.clear()"),
-        "front"                => MappedCall::new("{self}.front()"),
-        "back"                 => MappedCall::new("{self}.back()"),
-        // ── Phase 13: extended Array methods ──────────────────────────────────
-        "duplicate"    => MappedCall::new("{self}.duplicate(false)"),
-        "insert"       => MappedCall::new("{self}.insert({0}, {1})"),
-        "remove_at"    => MappedCall::new("{self}.remove({0})"),
-        "find"         => MappedCall::new("{self}.find({0})"),
-        "count"        => MappedCall::new("{self}.count({0})"),
-        "shuffle"      => MappedCall::new("{self}.shuffle()"),
-        "pick_random"  => MappedCall::new("{self}.pick_random()"),
-        "min"          => MappedCall::new("{self}.min()"),
-        "max"          => MappedCall::new("{self}.max()"),
-        "any"          => MappedCall::new("{self}.any({0})"),
-        "all"          => MappedCall::new("{self}.all({0})"),
-        "assign"       => MappedCall::new("{self}.assign(&{0})"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_array_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("all",        "{self}.all({0})"),
+        ("any",        "{self}.any({0})"),
+        ("append",     "{self}.push({0})"),
+        ("assign",     "{self}.assign(&{0})"),
+        ("back",       "{self}.back()"),
+        ("clear",      "{self}.clear()"),
+        ("count",      "{self}.count({0})"),
+        ("duplicate",  "{self}.duplicate(false)"),
+        ("erase",      "{self}.erase({0})"),
+        ("find",       "{self}.find({0})"),
+        ("front",      "{self}.front()"),
+        ("has",        "{self}.contains({0})"),
+        ("insert",     "{self}.insert({0}, {1})"),
+        ("is_empty",   "{self}.is_empty()"),
+        ("max",        "{self}.max()"),
+        ("min",        "{self}.min()"),
+        ("pick_random","{self}.pick_random()"),
+        ("pop_back",   "{self}.pop()"),
+        ("pop_front",  "{self}.pop_front()"),
+        ("push_back",  "{self}.push({0})"),
+        ("push_front", "{self}.push_front({0})"),
+        ("remove_at",  "{self}.remove({0})"),
+        ("reverse",    "{self}.reverse()"),
+        ("shuffle",    "{self}.shuffle()"),
+        ("size",       "{self}.len()"),
+        ("sort",       "{self}.sort()"),
+    ], method)
 }
 
 /// Map Dictionary method calls.
-fn map_dictionary_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "has"       => MappedCall::new("{self}.contains_key({0})"),
-        "get"       => MappedCall::new("{self}.get_or_nil({0})"),
-        "keys"      => MappedCall::new("{self}.keys_array()"),
-        "values"    => MappedCall::new("{self}.values_array()"),
-        "erase"     => MappedCall::new("{self}.remove({0})"),
-        "size"      => MappedCall::new("{self}.len()"),
-        "is_empty"  => MappedCall::new("{self}.is_empty()"),
-        "clear"     => MappedCall::new("{self}.clear()"),
-        "merge"     => MappedCall::new("{self}.extend_dictionary({0})"),
-        // ── Phase 14: extended Dictionary methods ──────────────────────────────
-        "duplicate" => MappedCall::new("{self}.duplicate({0})"),
-        "has_all"   => MappedCall::new("{self}.has_all({0})"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_dictionary_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("clear",     "{self}.clear()"),
+        ("duplicate", "{self}.duplicate({0})"),
+        ("erase",     "{self}.remove({0})"),
+        ("get",       "{self}.get_or_nil({0})"),
+        ("has",       "{self}.contains_key({0})"),
+        ("has_all",   "{self}.has_all({0})"),
+        ("is_empty",  "{self}.is_empty()"),
+        ("keys",      "{self}.keys_array()"),
+        ("merge",     "{self}.extend_dictionary({0})"),
+        ("size",      "{self}.len()"),
+        ("values",    "{self}.values_array()"),
+    ], method)
 }
 
 /// Map GString method calls.
-fn map_gstring_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "to_lower"     => MappedCall::new("{self}.to_lower()"),
-        "to_upper"     => MappedCall::new("{self}.to_upper()"),
-        "length"       => MappedCall::new("{self}.len()"),
-        "contains"     => MappedCall::new("{self}.contains({0})"),
-        "begins_with"  => MappedCall::new("{self}.begins_with({0})"),
-        "ends_with"    => MappedCall::new("{self}.ends_with({0})"),
-        "split"        => MappedCall::new("{self}.split({0})"),
-        "strip_edges"  => MappedCall::new("{self}.trim()"),
-        "to_int"       => MappedCall::new("{self}.to_int()"),
-        // Phase 10: extended string methods
-        "to_float"     => MappedCall::new("{self}.to_float()"),
-        "repeat"       => MappedCall::new("{self}.repeat({0})"),
-        "substr"       => MappedCall::new("{self}.substr({0}, {1})"),
-        "trim_prefix"  => MappedCall::new("{self}.trim_prefix({0})"),
-        "trim_suffix"  => MappedCall::new("{self}.trim_suffix({0})"),
-        "split_floats" => MappedCall::new("{self}.split_floats({0})"),
-        // No direct gdext equivalent — emit a comment stub
-        "format"       => MappedCall::new("/* {self}.format({0}) — use format!() manually */"),
-        "pad_zeros"    => MappedCall::new("/* {self}.pad_zeros({0}) — use format!(\"{:0>width$}\", {self}, width = {0} as usize) */"),
-        "pad_decimals" => MappedCall::new("/* {self}.pad_decimals({0}) — use format!(\"{:.prec$}\", {self}, prec = {0} as usize) */"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_gstring_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("begins_with", "{self}.begins_with({0})"),
+        ("contains",    "{self}.contains({0})"),
+        ("ends_with",   "{self}.ends_with({0})"),
+        ("format",      "/* {self}.format({0}) — use format!() manually */"),
+        ("length",      "{self}.len()"),
+        ("pad_decimals","/* {self}.pad_decimals({0}) — use format!(\"{:.prec$}\", {self}, prec = {0} as usize) */"),
+        ("pad_zeros",   "/* {self}.pad_zeros({0}) — use format!(\"{:0>width$}\", {self}, width = {0} as usize) */"),
+        ("repeat",      "{self}.repeat({0})"),
+        ("split",       "{self}.split({0})"),
+        ("split_floats","{self}.split_floats({0})"),
+        ("strip_edges", "{self}.trim()"),
+        ("substr",      "{self}.substr({0}, {1})"),
+        ("to_float",    "{self}.to_float()"),
+        ("to_int",      "{self}.to_int()"),
+        ("to_lower",    "{self}.to_lower()"),
+        ("to_upper",    "{self}.to_upper()"),
+        ("trim_prefix", "{self}.trim_prefix({0})"),
+        ("trim_suffix", "{self}.trim_suffix({0})"),
+    ], method)
 }
 
 /// Map Packed*Array method calls common to all nine packed array types.
-fn map_packed_array_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "append" | "push_back" => MappedCall::new("{self}.push({0})"),
-        "pop_back"             => MappedCall::new("{self}.pop()"),
-        "size"                 => MappedCall::new("{self}.len()"),
-        "is_empty"             => MappedCall::new("{self}.is_empty()"),
-        "has"                  => MappedCall::new("{self}.contains({0})"),
-        "clear"                => MappedCall::new("{self}.clear()"),
-        "sort"                 => MappedCall::new("{self}.sort()"),
-        "reverse"              => MappedCall::new("{self}.reverse()"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_packed_array_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("append",   "{self}.push({0})"),
+        ("clear",    "{self}.clear()"),
+        ("has",      "{self}.contains({0})"),
+        ("is_empty", "{self}.is_empty()"),
+        ("pop_back", "{self}.pop()"),
+        ("push_back","{self}.push({0})"),
+        ("reverse",  "{self}.reverse()"),
+        ("size",     "{self}.len()"),
+        ("sort",     "{self}.sort()"),
+    ], method)
 }
 
 /// Map PackedByteArray-only extra methods.
-fn map_packed_byte_array_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "get_string_from_utf8" => MappedCall::new("{self}.get_string_from_utf8()"),
-        "compress"             => MappedCall::new("{self}.compress({0})"),
-        "decompress"           => MappedCall::new("{self}.decompress({0}, {1})"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_packed_byte_array_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("compress",           "{self}.compress({0})"),
+        ("decompress",         "{self}.decompress({0}, {1})"),
+        ("get_string_from_utf8","{self}.get_string_from_utf8()"),
+    ], method)
 }
 
 /// Map Timer method calls.
-fn map_timer_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "start"      => MappedCall::new("{self}.start({0})"),
-        "stop"       => MappedCall::new("{self}.stop()"),
-        "is_stopped" => MappedCall::new("{self}.is_stopped()"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_timer_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("is_stopped", "{self}.is_stopped()"),
+        ("start",      "{self}.start({0})"),
+        ("stop",       "{self}.stop()"),
+    ], method)
 }
 
 /// Map AnimationPlayer method calls.
-fn map_animation_player_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "play"                  => MappedCall::new("{self}.play({0}.into())"),
-        "stop"                  => MappedCall::new("{self}.stop()"),
-        "seek"                  => MappedCall::new("{self}.seek({0}, false)"),
-        "is_playing"            => MappedCall::new("{self}.is_playing()"),
-        "get_current_animation" => MappedCall::new("{self}.get_current_animation()"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_animation_player_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("get_current_animation", "{self}.get_current_animation()"),
+        ("is_playing",            "{self}.is_playing()"),
+        ("play",                  "{self}.play({0}.into())"),
+        ("seek",                  "{self}.seek({0}, false)"),
+        ("stop",                  "{self}.stop()"),
+    ], method)
 }
 
 /// Map Tween method calls.
-fn map_tween_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "tween_property" =>
-            MappedCall::new("{self}.tween_property({0}, &NodePath::from({1}), {2}.to_variant(), {3})"),
-        "tween_method" =>
-            MappedCall::new("{self}.tween_method({0}, {1}.to_variant(), {2}.to_variant(), {3})"),
-        "set_parallel" => MappedCall::new("{self}.set_parallel(true)"),
-        "set_trans"    => MappedCall::new("{self}.set_trans({0})"),
-        "set_ease"     => MappedCall::new("{self}.set_ease({0})"),
-        "kill"         => MappedCall::new("{self}.stop()"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_tween_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("kill",            "{self}.stop()"),
+        ("set_ease",        "{self}.set_ease({0})"),
+        ("set_parallel",    "{self}.set_parallel(true)"),
+        ("set_trans",       "{self}.set_trans({0})"),
+        ("tween_method",    "{self}.tween_method({0}, {1}.to_variant(), {2}.to_variant(), {3})"),
+        ("tween_property",  "{self}.tween_property({0}, &NodePath::from({1}), {2}.to_variant(), {3})"),
+    ], method)
 }
 
 /// Map RegEx method calls.
-fn map_regex_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "compile"    => MappedCall::new("{self}.compile({0})"),
-        "search"     => MappedCall::new("{self}.search({0})"),
-        "search_all" => MappedCall::new("{self}.search_all({0})"),
-        "sub"        => MappedCall::new("{self}.sub({0}, {1})"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_regex_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("compile",   "{self}.compile({0})"),
+        ("search",    "{self}.search({0})"),
+        ("search_all","{self}.search_all({0})"),
+        ("sub",       "{self}.sub({0}, {1})"),
+    ], method)
 }
 
 /// Map FileAccess method calls (including the static `open` constructor).
-fn map_file_access_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "open"         => MappedCall::new("FileAccess::open({0}, {1})"),
-        "get_as_text"  => MappedCall::new("{self}.get_as_text()"),
-        "store_string" => MappedCall::new("{self}.store_string({0})"),
-        "close"        => MappedCall::new("{self}.close()"),
-        "get_line"     => MappedCall::new("{self}.get_line()"),
-        "eof_reached"  => MappedCall::new("{self}.eof_reached()"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_file_access_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("close",        "{self}.close()"),
+        ("eof_reached",  "{self}.eof_reached()"),
+        ("get_as_text",  "{self}.get_as_text()"),
+        ("get_line",     "{self}.get_line()"),
+        ("open",         "FileAccess::open({0}, {1})"),
+        ("store_string", "{self}.store_string({0})"),
+    ], method)
 }
 
 /// Map JSON singleton method calls.
-fn map_json_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "parse"     => MappedCall::new("Json::singleton().parse_string({0})"),
-        "stringify" => MappedCall::new("Json::singleton().stringify({0})"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_json_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("parse",    "Json::singleton().parse_string({0})"),
+        ("stringify","Json::singleton().stringify({0})"),
+    ], method)
 }
 
 /// Map generic Object methods (has_method, set, get, is_class).
-fn map_object_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
-    let mc = match method {
-        "has_method" => MappedCall::new("{self}.has_method({0}.into())"),
-        "set"        => MappedCall::new("{self}.set({0}.into(), {1})"),
-        "get"        => MappedCall::new("{self}.get({0}.into())"),
-        "is_class"   => MappedCall::new("{self}.is_class({0})"),
-        _ => return None,
-    };
-    Some(mc)
+fn map_object_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("get",        "{self}.get({0}.into())"),
+        ("has_method", "{self}.has_method({0}.into())"),
+        ("is_class",   "{self}.is_class({0})"),
+        ("set",        "{self}.set({0}.into(), {1})"),
+    ], method)
 }
 
 impl ApiMap for RustGdextApiMap {
     fn map_free_call(&self, name: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
-        let mc = match name {
-            // ── print family ──────────────────────────────────────────────────
-            "print"        => MappedCall::new(fmt_macro("godot_print!", arg_types)),
-            "printerr"     => MappedCall::new(fmt_macro("godot_error!", arg_types)),
-            "push_error"   => MappedCall::new(fmt_macro("godot_error!", arg_types)),
-            "push_warning" => MappedCall::new(fmt_macro("godot_warn!", arg_types)),
-            // Phase 9: additional print variants
-            "print_rich"   => MappedCall::new(fmt_macro("godot_print!", arg_types)),
-            "print_debug"  => MappedCall::new(fmt_macro("godot_print!", arg_types)),
-            // Phase 9: GDScript-only builtins with no gdext equivalent
-            "get_stack"    => MappedCall::new("/* get_stack() is not supported in gdext */"),
-            "inst_to_dict" => MappedCall::new("/* inst_to_dict() is not supported in gdext */"),
-            "dict_to_inst" => MappedCall::new("/* dict_to_inst() is not supported in gdext */"),
+        // ── print family (fmt_macro) ───────────────────────────────────────────
+        match name {
+            "print" | "print_rich" | "print_debug" =>
+                return Some(MappedCall::new(fmt_macro("godot_print!", arg_types))),
+            "printerr" | "push_error" =>
+                return Some(MappedCall::new(fmt_macro("godot_error!", arg_types))),
+            "push_warning" =>
+                return Some(MappedCall::new(fmt_macro("godot_warn!", arg_types))),
+            _ => {}
+        }
 
-            // ── len ───────────────────────────────────────────────────────────
-            "len" => MappedCall::new("{0}.len()"),
-
-            // ── range ─────────────────────────────────────────────────────────
-            "range" => match arg_types.len() {
+        // ── range (arity-dependent) ────────────────────────────────────────────
+        if name == "range" {
+            return Some(match arg_types.len() {
                 1 => MappedCall::new("0..{0}"),
                 2 => MappedCall::new("{0}..{1}"),
                 _ => MappedCall::new("({0}..{1}).step_by({2})"),
-            },
+            });
+        }
 
-            // ── scalar math ───────────────────────────────────────────────────
-            "abs"   => MappedCall::new("{0}.abs()"),
-            "min"   => MappedCall::new("{0}.min({1})"),
-            "max"   => MappedCall::new("{0}.max({1})"),
-            "clamp" => MappedCall::new("{0}.clamp({1}, {2})"),
-            "floor" => MappedCall::new("{0}.floor()"),
-            "ceil"  => MappedCall::new("{0}.ceil()"),
-            "round" => MappedCall::new("{0}.round()"),
-            "sqrt"  => MappedCall::new("{0}.sqrt()"),
+        // ── pow (type-dependent) ──────────────────────────────────────────────
+        if name == "pow" {
+            let base = if matches!(arg_types.get(0), Some(InferredType::Int)) { "({0} as f64)" } else { "{0}" };
+            let exp  = if matches!(arg_types.get(1), Some(InferredType::Int)) { "{1} as f64"  } else { "{1}" };
+            return Some(MappedCall::new(format!("{base}.powf({exp})")));
+        }
 
-            // pow — always .powf(), cast int args to f64
-            "pow" => {
-                let base_is_int  = matches!(arg_types.get(0), Some(InferredType::Int));
-                let exp_is_int   = matches!(arg_types.get(1), Some(InferredType::Int));
-                let base = if base_is_int { "({0} as f64)" } else { "{0}" };
-                let exp  = if exp_is_int  { "{1} as f64"  } else { "{1}" };
-                MappedCall::new(format!("{base}.powf({exp})"))
-            }
+        // ── rand (with_import) ────────────────────────────────────────────────
+        match name {
+            "randi" => return Some(MappedCall::with_import("rand::random::<i64>()", "use rand;")),
+            "randf" => return Some(MappedCall::with_import("rand::random::<f64>()", "use rand;")),
+            "randi_range" | "randf_range" =>
+                return Some(MappedCall::with_import("rand::thread_rng().gen_range({0}..={1})", "use rand::Rng;")),
+            _ => {}
+        }
 
-            // ── trig ──────────────────────────────────────────────────────────
-            "sin"   => MappedCall::new("{0}.sin()"),
-            "cos"   => MappedCall::new("{0}.cos()"),
-            "tan"   => MappedCall::new("{0}.tan()"),
-            "asin"  => MappedCall::new("{0}.asin()"),
-            "acos"  => MappedCall::new("{0}.acos()"),
-            "atan"  => MappedCall::new("{0}.atan()"),
-            "atan2" => MappedCall::new("{0}.atan2({1})"),
-
-            // ── angle / misc math ─────────────────────────────────────────────
-            "deg_to_rad" => MappedCall::new("{0}.to_radians()"),
-            "rad_to_deg" => MappedCall::new("{0}.to_degrees()"),
-            "sign"       => MappedCall::new("{0}.signum()"),
-            "is_nan"     => MappedCall::new("{0}.is_nan()"),
-            "lerp"       => MappedCall::new("{0} + ({1} - {0}) * {2}"),
-            "snapped"    => MappedCall::new("({0} / {1}).round() * {1}"),
-            "wrapi"      => MappedCall::new("({0} - {1}).rem_euclid({2} - {1}) + {1}"),
-            "wrapf"      => MappedCall::new("({0} - {1}).rem_euclid({2} - {1}) + {1}"),
-            // ── Phase 13: extended math ────────────────────────────────────────
-            "log"            => MappedCall::new("{0}.ln()"),
-            "exp"            => MappedCall::new("{0}.exp()"),
-            "is_inf"         => MappedCall::new("{0}.is_infinite()"),
-            "fmod"           => MappedCall::new("{0} % {1}"),
-            "fposmod"        => MappedCall::new("{0}.rem_euclid({1})"),
-            "inverse_lerp"   => MappedCall::new("({2} - {0}) / ({1} - {0})"),
-            "is_equal_approx" => MappedCall::new("({0} - {1}).abs() <= f64::EPSILON"),
-            "is_zero_approx" => MappedCall::new("{0}.abs() <= f64::EPSILON"),
-
-            // ── type conversion ───────────────────────────────────────────────
-            "str"              => MappedCall::new("{0}.to_string()"),
-            "int"              => MappedCall::new("{0} as i64"),
-            "float"            => MappedCall::new("{0} as f64"),
-            "typeof"           => MappedCall::new("{0}.get_type()"),
-            "is_instance_valid" => MappedCall::new("{0}.is_instance_valid()"),
-
-            // ── Phase 10: resource loading ────────────────────────────────────
-            "load" =>
-                MappedCall::new("ResourceLoader::singleton().load({0}.into(), \"\".into(), ResourceLoader::CacheMode::REUSE)"),
-            "preload" =>
-                MappedCall::new("ResourceLoader::singleton().load({0}.into(), \"\".into(), ResourceLoader::CacheMode::REUSE) /* preload */"),
-
-            // ── random ────────────────────────────────────────────────────────
-            "randi" => MappedCall::with_import("rand::random::<i64>()", "use rand;"),
-            "randf" => MappedCall::with_import("rand::random::<f64>()", "use rand;"),
-            "randi_range" =>
-                MappedCall::with_import(
-                    "rand::thread_rng().gen_range({0}..={1})",
-                    "use rand::Rng;",
-                ),
-            "randf_range" =>
-                MappedCall::with_import(
-                    "rand::thread_rng().gen_range({0}..={1})",
-                    "use rand::Rng;",
-                ),
-            "seed" =>
-                MappedCall::new("/* seed: not directly supported in rand */"),
-
-            // ── Phase 14: misc builtins ────────────────────────────────────────
-            "smoothstep"  => MappedCall::new("godot::global::smoothstep({0}, {1}, {2})"),
-            "ease"        => MappedCall::new("godot::global::ease({0}, {1})"),
-            "nearest_po2" => MappedCall::new("{0}.next_power_of_two()"),
-            "hash"        => MappedCall::new("godot::global::hash({0})"),
-            "var_to_str"  => MappedCall::new("godot::global::var_to_str({0})"),
-            "str_to_var"  => MappedCall::new("godot::global::str_to_var({0})"),
-
-            _ => return None,
-        };
-        Some(mc)
+        // ── everything else: pure string-to-string table ──────────────────────
+        table_lookup(&[
+            // len
+            ("len",              "{0}.len()"),
+            // scalar math
+            ("abs",              "{0}.abs()"),
+            ("min",              "{0}.min({1})"),
+            ("max",              "{0}.max({1})"),
+            ("clamp",            "{0}.clamp({1}, {2})"),
+            ("floor",            "{0}.floor()"),
+            ("ceil",             "{0}.ceil()"),
+            ("round",            "{0}.round()"),
+            ("sqrt",             "{0}.sqrt()"),
+            // trig
+            ("sin",              "{0}.sin()"),
+            ("cos",              "{0}.cos()"),
+            ("tan",              "{0}.tan()"),
+            ("asin",             "{0}.asin()"),
+            ("acos",             "{0}.acos()"),
+            ("atan",             "{0}.atan()"),
+            ("atan2",            "{0}.atan2({1})"),
+            // angle / misc math
+            ("deg_to_rad",       "{0}.to_radians()"),
+            ("rad_to_deg",       "{0}.to_degrees()"),
+            ("sign",             "{0}.signum()"),
+            ("is_nan",           "{0}.is_nan()"),
+            ("lerp",             "{0} + ({1} - {0}) * {2}"),
+            ("snapped",          "({0} / {1}).round() * {1}"),
+            ("wrapi",            "({0} - {1}).rem_euclid({2} - {1}) + {1}"),
+            ("wrapf",            "({0} - {1}).rem_euclid({2} - {1}) + {1}"),
+            // Phase 13: extended math
+            ("log",              "{0}.ln()"),
+            ("exp",              "{0}.exp()"),
+            ("is_inf",           "{0}.is_infinite()"),
+            ("fmod",             "{0} % {1}"),
+            ("fposmod",          "{0}.rem_euclid({1})"),
+            ("inverse_lerp",     "({2} - {0}) / ({1} - {0})"),
+            ("is_equal_approx",  "({0} - {1}).abs() <= f64::EPSILON"),
+            ("is_zero_approx",   "{0}.abs() <= f64::EPSILON"),
+            // type conversion
+            ("str",              "{0}.to_string()"),
+            ("int",              "{0} as i64"),
+            ("float",            "{0} as f64"),
+            ("typeof",           "{0}.get_type()"),
+            ("is_instance_valid","{0}.is_instance_valid()"),
+            // resource loading
+            ("load",    "ResourceLoader::singleton().load({0}.into(), \"\".into(), ResourceLoader::CacheMode::REUSE)"),
+            ("preload", "ResourceLoader::singleton().load({0}.into(), \"\".into(), ResourceLoader::CacheMode::REUSE) /* preload */"),
+            // random (no import)
+            ("seed",             "/* seed: not directly supported in rand */"),
+            // GDScript-only
+            ("get_stack",        "/* get_stack() is not supported in gdext */"),
+            ("inst_to_dict",     "/* inst_to_dict() is not supported in gdext */"),
+            ("dict_to_inst",     "/* dict_to_inst() is not supported in gdext */"),
+            // Phase 14: misc builtins
+            ("smoothstep",       "godot::global::smoothstep({0}, {1}, {2})"),
+            ("ease",             "godot::global::ease({0}, {1})"),
+            ("nearest_po2",      "{0}.next_power_of_two()"),
+            ("hash",             "godot::global::hash({0})"),
+            ("var_to_str",       "godot::global::var_to_str({0})"),
+            ("str_to_var",       "godot::global::str_to_var({0})"),
+        ], name)
     }
 
     fn map_method_call(
