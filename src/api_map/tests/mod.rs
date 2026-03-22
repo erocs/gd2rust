@@ -95,3 +95,11 @@ mod method_character_body;
 mod method_callable;
 mod method_vector_integer;
 mod method_area2d;
+
+// ── Phase 13 tests ────────────────────────────────────────────────────────────
+mod method_rigid_body;
+mod method_audio_player;
+mod method_array_extended;
+mod free_math_extended;
+mod method_scene_tree;
+mod method_label;

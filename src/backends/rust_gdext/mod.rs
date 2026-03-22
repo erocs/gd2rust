@@ -276,6 +276,48 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
             MappedCall::new("self.base_mut().set_monitoring({0})"),
         "set_monitorable" =>
             MappedCall::new("self.base_mut().set_monitorable({0})"),
+        // ── Phase 13: RigidBody2D / RigidBody3D physics API ───────────────────
+        "apply_central_impulse" =>
+            MappedCall::new("self.base_mut().apply_central_impulse({0})"),
+        "apply_impulse" =>
+            MappedCall::new("self.base_mut().apply_impulse({0}, {1})"),
+        "apply_central_force" =>
+            MappedCall::new("self.base_mut().apply_central_force({0})"),
+        "apply_force" =>
+            MappedCall::new("self.base_mut().apply_force({0}, {1})"),
+        "apply_torque" =>
+            MappedCall::new("self.base_mut().apply_torque({0})"),
+        "apply_torque_impulse" =>
+            MappedCall::new("self.base_mut().apply_torque_impulse({0})"),
+        "get_linear_velocity" =>
+            MappedCall::new("self.base().get_linear_velocity()"),
+        "set_linear_velocity" =>
+            MappedCall::new("self.base_mut().set_linear_velocity({0})"),
+        "get_angular_velocity" =>
+            MappedCall::new("self.base().get_angular_velocity()"),
+        "set_angular_velocity" =>
+            MappedCall::new("self.base_mut().set_angular_velocity({0})"),
+        "get_gravity_scale" =>
+            MappedCall::new("self.base().get_gravity_scale()"),
+        "set_gravity_scale" =>
+            MappedCall::new("self.base_mut().set_gravity_scale({0})"),
+        // ── Phase 13: UI / Label / RichTextLabel / CanvasItem methods ─────────
+        "set_text" =>
+            MappedCall::new("self.base_mut().set_text({0}.into())"),
+        "get_text" =>
+            MappedCall::new("self.base().get_text()"),
+        "append_text" =>
+            MappedCall::new("self.base_mut().append_text({0}.into())"),
+        "show" =>
+            MappedCall::new("self.base_mut().show()"),
+        "hide" =>
+            MappedCall::new("self.base_mut().hide()"),
+        "set_visible" =>
+            MappedCall::new("self.base_mut().set_visible({0})"),
+        "is_visible" =>
+            MappedCall::new("self.base().is_visible()"),
+        "clear" =>
+            MappedCall::new("self.base_mut().clear()"),
         _ => return None,
     };
     Some(mc)
@@ -301,6 +343,35 @@ fn map_callable_method(method: &str, arg_types: &[InferredType]) -> Option<Mappe
         _ => return None,
     };
     let _ = arg_types;
+    Some(mc)
+}
+
+/// Map AudioStreamPlayer / AudioStreamPlayer2D / AudioStreamPlayer3D method calls.
+fn map_audio_player_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "play"           => MappedCall::new("{self}.play()"),
+        "stop"           => MappedCall::new("{self}.stop()"),
+        "is_playing"     => MappedCall::new("{self}.is_playing()"),
+        "set_volume_db"  => MappedCall::new("{self}.set_volume_db({0})"),
+        "get_volume_db"  => MappedCall::new("{self}.get_volume_db()"),
+        "set_pitch_scale" => MappedCall::new("{self}.set_pitch_scale({0})"),
+        "set_stream"     => MappedCall::new("{self}.set_stream({0})"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map SceneTree method calls (accessed via get_tree(), not a Node self-method).
+fn map_scene_tree_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "change_scene_to_file"   => MappedCall::new("{self}.change_scene_to_file({0}.into())"),
+        "change_scene_to_packed" => MappedCall::new("{self}.change_scene_to_packed({0})"),
+        "reload_current_scene"   => MappedCall::new("{self}.reload_current_scene()"),
+        "quit"                   => MappedCall::new("{self}.quit()"),
+        "create_tween"           => MappedCall::new("{self}.create_tween()"),
+        "get_root"               => MappedCall::new("{self}.get_root()"),
+        _ => return None,
+    };
     Some(mc)
 }
 
@@ -363,6 +434,19 @@ fn map_array_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedC
         "clear"                => MappedCall::new("{self}.clear()"),
         "front"                => MappedCall::new("{self}.front()"),
         "back"                 => MappedCall::new("{self}.back()"),
+        // ── Phase 13: extended Array methods ──────────────────────────────────
+        "duplicate"    => MappedCall::new("{self}.duplicate(false)"),
+        "insert"       => MappedCall::new("{self}.insert({0}, {1})"),
+        "remove_at"    => MappedCall::new("{self}.remove({0})"),
+        "find"         => MappedCall::new("{self}.find({0})"),
+        "count"        => MappedCall::new("{self}.count({0})"),
+        "shuffle"      => MappedCall::new("{self}.shuffle()"),
+        "pick_random"  => MappedCall::new("{self}.pick_random()"),
+        "min"          => MappedCall::new("{self}.min()"),
+        "max"          => MappedCall::new("{self}.max()"),
+        "any"          => MappedCall::new("{self}.any({0})"),
+        "all"          => MappedCall::new("{self}.all({0})"),
+        "assign"       => MappedCall::new("{self}.assign(&{0})"),
         _ => return None,
     };
     Some(mc)
@@ -577,6 +661,9 @@ impl ApiMap for RustGdextApiMap {
             "sin"   => MappedCall::new("{0}.sin()"),
             "cos"   => MappedCall::new("{0}.cos()"),
             "tan"   => MappedCall::new("{0}.tan()"),
+            "asin"  => MappedCall::new("{0}.asin()"),
+            "acos"  => MappedCall::new("{0}.acos()"),
+            "atan"  => MappedCall::new("{0}.atan()"),
             "atan2" => MappedCall::new("{0}.atan2({1})"),
 
             // ── angle / misc math ─────────────────────────────────────────────
@@ -588,6 +675,15 @@ impl ApiMap for RustGdextApiMap {
             "snapped"    => MappedCall::new("({0} / {1}).round() * {1}"),
             "wrapi"      => MappedCall::new("({0} - {1}).rem_euclid({2} - {1}) + {1}"),
             "wrapf"      => MappedCall::new("({0} - {1}).rem_euclid({2} - {1}) + {1}"),
+            // ── Phase 13: extended math ────────────────────────────────────────
+            "log"            => MappedCall::new("{0}.ln()"),
+            "exp"            => MappedCall::new("{0}.exp()"),
+            "is_inf"         => MappedCall::new("{0}.is_infinite()"),
+            "fmod"           => MappedCall::new("{0} % {1}"),
+            "fposmod"        => MappedCall::new("{0}.rem_euclid({1})"),
+            "inverse_lerp"   => MappedCall::new("({2} - {0}) / ({1} - {0})"),
+            "is_equal_approx" => MappedCall::new("({0} - {1}).abs() <= f64::EPSILON"),
+            "is_zero_approx" => MappedCall::new("{0}.abs() <= f64::EPSILON"),
 
             // ── type conversion ───────────────────────────────────────────────
             "str"              => MappedCall::new("{0}.to_string()"),
@@ -704,6 +800,27 @@ impl ApiMap for RustGdextApiMap {
                     "{}::singleton().{}({})",
                     class, method, args.join(", ")
                 )));
+            }
+        }
+
+        // Phase 13: AudioStreamPlayer / AudioStreamPlayer2D / AudioStreamPlayer3D
+        if let InferredType::Class(class) = receiver_type {
+            if class == "AudioStreamPlayer"
+                || class == "AudioStreamPlayer2D"
+                || class == "AudioStreamPlayer3D"
+            {
+                if let Some(mc) = map_audio_player_method(method, arg_types) {
+                    return Some(mc);
+                }
+            }
+        }
+
+        // Phase 13: SceneTree (not a Node subclass — accessed via get_tree())
+        if let InferredType::Class(class) = receiver_type {
+            if class == "SceneTree" {
+                if let Some(mc) = map_scene_tree_method(method, arg_types) {
+                    return Some(mc);
+                }
             }
         }
 

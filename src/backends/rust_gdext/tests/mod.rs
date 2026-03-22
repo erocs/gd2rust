@@ -49,3 +49,7 @@ mod io_pipeline;
 // ── Phase 12 tests ────────────────────────────────────────────────────────────
 mod node2d_pipeline;
 mod character_body_pipeline;
+
+// ── Phase 13 tests ────────────────────────────────────────────────────────────
+mod rigid_body_pipeline;
+mod audio_player_pipeline;
