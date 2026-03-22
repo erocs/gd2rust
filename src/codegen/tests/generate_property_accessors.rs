@@ -1,6 +1,6 @@
 use super::*;
 
-// Phase 16: Property getter/setter codegen tests.
+// Property getter/setter codegen tests.
 // These verify the full lex→parse→infer→generate pipeline emits correct Rust
 // getter and setter functions when a GDScript var has accessor blocks.
 

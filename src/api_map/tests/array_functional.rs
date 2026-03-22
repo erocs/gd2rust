@@ -4,7 +4,7 @@ fn arr() -> InferredType { InferredType::UntypedArray }
 fn typed_arr() -> InferredType { InferredType::TypedArray(Box::new(InferredType::Int)) }
 fn callable() -> InferredType { InferredType::Callable }
 
-// Phase 16: Array functional method mappings (map, filter, reduce, binary_search, find_last).
+// Array functional method mappings (map, filter, reduce, binary_search, find_last).
 
 // ── map ───────────────────────────────────────────────────────────────────────
 

@@ -1,7 +1,5 @@
 use super::*;
 
-// ── Phase 17: Lambda as field default value ───────────────────────────────────
-
 #[test]
 fn test_lambda_as_field_default_emits_callable_from_fn() {
     let src = full_pipeline(

@@ -135,8 +135,6 @@ fn test_class_var_debug_clone_eq() {
     let _ = format!("{cv:?}");
 }
 
-// ── Phase 3 tests ─────────────────────────────────────────────────────────────
-
 #[test]
 fn test_classvar_has_is_static_field() {
     // is_static must default to false (static vars are uncommon).
@@ -170,8 +168,6 @@ fn test_classvar_is_static_can_be_true() {
     };
     assert!(cv.is_static, "expected is_static to be settable to true");
 }
-
-// ── Phase 5 tests ─────────────────────────────────────────────────────────────
 
 #[test]
 fn test_classvar_getter_is_none_by_default() {

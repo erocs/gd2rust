@@ -365,7 +365,7 @@ fn test_player_fixture_struct_fields() {
 
 #[test]
 fn test_player_fixture_virtual_method_has_func_attribute() {
-    // Phase 3: virtual lifecycle methods must NOT have #[func].
+    // virtual lifecycle methods must NOT have #[func].
     // They are plain trait impl methods in the virtual trait impl block.
     let (_dir, result) = run_player();
     let lib_rs = find_lib_rs(&result, "player");
@@ -395,8 +395,6 @@ fn test_player_fixture_typed_params() {
         "take_damage signature must contain typed 'amount' parameter; sig: {sig:?}"
     );
 }
-
-// ── Phase 3 integration smoke tests ──────────────────────────────────────────
 
 fn run_fixture(fixture_path: &str) -> (tempfile::TempDir, crate::pipeline::PipelineResult) {
     let dir = tempfile::tempdir().unwrap();
@@ -435,8 +433,6 @@ fn test_inner_class_pipeline_runs() {
 fn test_static_var_class_pipeline_runs() {
     let (_dir, _result) = run_fixture("tests/fixtures/static_var_class.gd");
 }
-
-// ── Phase 4 — coroutine integration tests ────────────────────────────────────
 
 #[test]
 fn test_coroutine_class_pipeline_runs() {

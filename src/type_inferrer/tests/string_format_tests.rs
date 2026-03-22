@@ -1,6 +1,5 @@
 use super::*;
 
-// ── string_format_tests.rs — Phase 6 ─────────────────────────────────────────
 //
 // When `BinOp::Mod` has a GdString LHS, the inferred result type must be
 // GdString (not Int), because `"fmt %s" % val` is a string format operation.

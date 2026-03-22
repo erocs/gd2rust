@@ -93,21 +93,16 @@ mod item_accessor_tests;
 mod error_recovery_tests;
 mod integration_tests;
 
-// ── Phase 3 tests ─────────────────────────────────────────────────────────────
 mod parse_tool_annotation;
 mod parse_static_var;
 
-// ── Phase 5 tests ─────────────────────────────────────────────────────────────
 mod parse_property;
 
-// ── Phase 6 tests ─────────────────────────────────────────────────────────────
 mod parse_assert_breakpoint;
 
-// ── Phase 8 tests ─────────────────────────────────────────────────────────────
 mod parse_slice;
 mod parse_chained_assign;
 mod parse_export_annotations;
 
-// ── Phase 17 tests ─────────────────────────────────────────────────────────────
 mod parse_stringname;
 mod parse_annotations_extended;

@@ -1,15 +1,13 @@
 use super::*;
 
-// ── cross_file_scan_tests.rs — Phase 11 ──────────────────────────────────────
 //
 // Verifies that `ClassRegistry::build()` with source files in `RegistryConfig`
 // populates method and property entries from a full AST parse of the .gd files,
 // not just the class_name/extends header scan.
 //
-// Before Phase 11, `scan_gd_file()` is a minimal header-only scanner:
 // every UserDefined entry has `methods: vec![]` and `properties: vec![]`.
 //
-// Phase 11 adds `scan_gd_file_full()` and wires it as a second pass in
+// adds `scan_gd_file_full()` and wires it as a second pass in
 // `ClassRegistry::build()`.  After that, these tests become green.
 //
 // Fixture: `tests/fixtures/cross_file_user_class.gd`
@@ -39,7 +37,6 @@ fn test_build_with_source_file_registers_class() {
 
 #[test]
 fn test_build_with_source_file_populates_methods() {
-    // Before Phase 11: methods is empty.  After Phase 11: methods is non-empty.
     let config = RegistryConfig::with_sources(vec![PathBuf::from(FIXTURE)]);
     let registry = ClassRegistry::build(config).expect("build should succeed");
     let entry = registry.get("PlayerStats").expect("PlayerStats must be in registry");

@@ -391,7 +391,6 @@ impl TypeEnvBuilder {
         self.funcs.insert(name, (params, return_ty));
     }
 
-
     pub(crate) fn build(self) -> TypeEnv {
         let mut locals = self.base_locals;
         for scope in self.scope_stack {

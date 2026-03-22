@@ -46,7 +46,6 @@ fn test_emit_signal_multiple_args_all_wrapped() {
 #[test]
 fn test_connect_call_emitted() {
     // `connect("signal_name", callable)` must be mapped to a gdext call.
-    // After Phase 3, connect must not fall through to verbatim.
     let src = full_pipeline(
         "extends Node\nsignal died\nfunc setup() -> void:\n    connect(\"died\", some_callable)\n"
     );

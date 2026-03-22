@@ -1,8 +1,6 @@
 use super::*;
 
-// ── parse_export_annotations.rs — Phase 8 ────────────────────────────────────
 //
-// Tests for the new export annotation variants introduced in Phase 8:
 //   @export_group("name")     → Annotation::ExportGroup(String)
 //   @export_subgroup("name")  → Annotation::ExportSubgroup(String)
 //   @export_flags(A, B, C)    → Annotation::ExportFlags(Vec<String>)

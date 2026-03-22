@@ -1,7 +1,6 @@
 use super::*;
 use crate::ast::StmtKind;
 
-// ── narrowing_tests.rs — Phase 11 ────────────────────────────────────────────
 //
 // Verifies flow-sensitive type narrowing in the TypeInferrer:
 //   - `if x is SomeType:` binds x to Class("SomeType") inside then-body
@@ -12,7 +11,6 @@ use crate::ast::StmtKind;
 //   - nested narrowing applies both conditions simultaneously
 //   - a not-null check on a non-nullable type is harmless (no error, no crash)
 //
-// Before Phase 11, `annotate_if_stmt` pushes no shadow bindings, so Name
 // expressions inside if-then bodies resolve to the outer type only.
 // These tests fail until `narrow_types_from_condition()` is wired in.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -97,7 +95,6 @@ fn test_is_narrowing_var_decl_type_is_narrowed() {
 #[test]
 fn test_not_null_narrowing_no_error() {
     // `if target != null:` on an Optional-typed field must not produce errors.
-    // (Requires Phase 11 optional inference so that `var target: Node = null`
     // produces Optional(Class("Node")) before narrowing fires.)
     let result = infer_str(
         "extends Node\nvar target: Node = null\nfunc f() -> void:\n    if target != null:\n        pass\n"

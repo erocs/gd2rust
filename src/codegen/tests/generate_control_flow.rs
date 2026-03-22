@@ -1,9 +1,8 @@
 use super::*;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Control flow codegen — Phase 2 coverage
 //
-// Phase 2 is complete: conditions, bodies, elif/else chains, nested control
+// is complete: conditions, bodies, elif/else chains, nested control
 // flow, fn init(), and multi-statement bodies are all fully generated.
 // All tests in this file run without #[ignore].
 // ─────────────────────────────────────────────────────────────────────────────

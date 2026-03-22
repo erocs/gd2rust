@@ -362,8 +362,6 @@ fn test_node_self_methods_have_no_imports() {
     }
 }
 
-// ── Phase 9: Node extended methods ───────────────────────────────────────────
-
 #[test]
 fn test_set_name_returns_some() {
     assert!(RustGdextApiMap.map_method_call(

@@ -1,6 +1,5 @@
 use super::*;
 
-// ── generate_annotations_extended.rs — Phase 8 ───────────────────────────────
 //
 // Verifies codegen output for the new export annotation variants.
 //
@@ -14,7 +13,6 @@ use super::*;
 //   @export_global_file       → emits `#[export]` on the field
 //   @export_global_dir        → emits `#[export]` on the field
 //
-// These tests require the new Annotation variants and codegen arms (Phase 8).
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── @export_group ─────────────────────────────────────────────────────────────

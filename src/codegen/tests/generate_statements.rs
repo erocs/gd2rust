@@ -1,7 +1,6 @@
 use super::*;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Statement codegen — Phase 2 coverage
 //
 // Verifies that individual statement kinds (var decl, assign, augmented assign,
 // return, break, continue) are correctly emitted in method bodies.

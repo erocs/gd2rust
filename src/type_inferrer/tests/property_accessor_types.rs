@@ -1,6 +1,6 @@
 use super::*;
 
-// Phase 16: TypeInferrer tests for property getter/setter accessor types.
+// TypeInferrer tests for property getter/setter accessor types.
 // Verifies that the inferrer correctly handles accessor blocks in var declarations.
 
 // ── int field getter body ──────────────────────────────────────────────────────

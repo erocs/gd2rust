@@ -1,6 +1,5 @@
 use super::*;
 
-// ── generate_string_format.rs — Phase 6 ──────────────────────────────────────
 //
 // GDScript's `"fmt %s" % val` and `"fmt" % [a, b]` are parsed today as
 // BinOp(StringLit, Mod, rhs).  When codegen detects that the LHS inferred

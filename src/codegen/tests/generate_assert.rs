@@ -1,6 +1,5 @@
 use super::*;
 
-// ── generate_assert.rs — Phase 6 ─────────────────────────────────────────────
 //
 // Verifies that:
 //   assert(cond)        → `assert!(cond);`
@@ -8,7 +7,6 @@ use super::*;
 //   breakpoint          → emits a `// breakpoint` comment (non-fatal)
 //
 // These tests require StmtKind::Assert and StmtKind::Breakpoint to exist in
-// the AST (Phase 6 additions), and corresponding codegen arms.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── assert(cond) ─────────────────────────────────────────────────────────────

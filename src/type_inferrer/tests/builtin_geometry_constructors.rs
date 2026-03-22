@@ -1,7 +1,6 @@
 use super::*;
 
-// Phase 15: TypeInferrer recognition of new free functions and geometry
-// type constructors. These tests FAIL until Phase 15 adds the missing
+// TypeInferrer recognition of new free functions and geometry
 // entries to is_builtin() / builtin_ret() in type_inferrer/mod.rs.
 
 // ── posmod ────────────────────────────────────────────────────────────────────

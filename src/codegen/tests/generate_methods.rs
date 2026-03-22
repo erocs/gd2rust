@@ -182,8 +182,6 @@ fn test_combined_virtual_public_private_methods() {
         "private helper fn missing");
 }
 
-// ── Phase 5 tests: super calls ─────────────────────────────────────────────────
-
 #[test]
 fn test_super_call_emits_base_mut() {
     let src = full_pipeline(
@@ -217,8 +215,6 @@ fn test_super_call_emits_method_name() {
         "expected '_ready' method name in super call in source:\n{}", src.source
     );
 }
-
-// ── Phase 3 tests ─────────────────────────────────────────────────────────────
 
 #[test]
 fn test_virtual_method_no_func_attribute() {

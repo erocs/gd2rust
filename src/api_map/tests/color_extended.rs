@@ -2,7 +2,7 @@ use super::*;
 
 fn color() -> InferredType { InferredType::Color }
 
-// Phase 16: Extended Color method mappings.
+// Extended Color method mappings.
 
 // ── blend ─────────────────────────────────────────────────────────────────────
 

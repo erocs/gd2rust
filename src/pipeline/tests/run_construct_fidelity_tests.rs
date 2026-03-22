@@ -134,7 +134,7 @@ fn test_pipeline_struct_has_declared_fields() {
 
 #[test]
 fn test_pipeline_virtual_method_has_func_attribute() {
-    // Phase 3: virtual lifecycle methods (e.g. _ready) must NOT have #[func].
+    // virtual lifecycle methods (e.g. _ready) must NOT have #[func].
     // They are emitted as plain trait impl methods in the virtual trait impl block.
     let dir = tempfile::tempdir().unwrap();
     let config = PipelineConfig {
@@ -182,8 +182,6 @@ fn test_pipeline_typed_parameters_emitted() {
         "take_damage signature must contain typed 'amount' parameter; sig: {sig:?}"
     );
 }
-
-// ── Phase 4 tests — coroutine pipeline fidelity ───────────────────────────────
 
 #[test]
 fn test_pipeline_coroutine_uses_co_await_not_dot_await() {

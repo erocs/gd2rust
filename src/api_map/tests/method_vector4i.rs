@@ -2,8 +2,7 @@ use super::*;
 
 fn v4i() -> InferredType { InferredType::Vector4i }
 
-// Phase 16: Vector4i method mappings.
-// InferredType::Vector4i is a new variant added in Phase 16.
+// Vector4i method mappings.
 
 // ── abs ───────────────────────────────────────────────────────────────────────
 

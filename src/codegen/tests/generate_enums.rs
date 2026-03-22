@@ -9,8 +9,6 @@ fn test_enum_declaration_emitted() {
     assert!(src.source.contains("NORTH"), "at least one variant must appear in output");
 }
 
-// ── Phase 5 tests: explicit enum values ───────────────────────────────────────
-
 #[test]
 fn test_enum_explicit_value_emitted() {
     let src = full_pipeline(

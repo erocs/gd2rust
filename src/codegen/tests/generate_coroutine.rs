@@ -239,7 +239,7 @@ fn test_gdext_coroutines_dep_not_duplicated() {
 
 #[test]
 fn test_await_callable_call_emits_co_await() {
-    // Phase 17: await callable.call() now emits co_await! instead of a TODO stub
+    // await callable.call() now emits co_await! instead of a TODO stub
     let (src, _errors) = full_pipeline_with_errors(
         "extends Node\nvar cb: Callable\nfunc f():\n    var x = await cb.call()\n",
     );
@@ -251,7 +251,7 @@ fn test_await_callable_call_emits_co_await() {
 
 #[test]
 fn test_await_callable_call_no_longer_unsupported_construct() {
-    // Phase 17: await callable.call() no longer emits UnsupportedConstruct
+    // await callable.call() no longer emits UnsupportedConstruct
     let (src, _errors) = full_pipeline_with_errors(
         "extends Node\nvar cb: Callable\nfunc f():\n    var x = await cb.call()\n",
     );

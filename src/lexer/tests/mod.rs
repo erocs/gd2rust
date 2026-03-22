@@ -58,6 +58,5 @@ mod span_tests;
 mod error_recovery_tests;
 mod integration_tests;
 
-// ── Phase 17 tests ─────────────────────────────────────────────────────────────
 mod lex_stringname;
 mod lex_triple_string;

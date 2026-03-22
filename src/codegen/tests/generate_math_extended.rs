@@ -1,9 +1,6 @@
 use super::*;
 
-// Phase 13 extended math functions — these tests verify that the full
-// lex→parse→infer→generate pipeline correctly maps Phase 13 built-ins.
 //
-// Tests using asin/log/etc. will FAIL until Phase 14 adds them to
 // is_builtin() and builtin_ret() in type_inferrer/mod.rs.
 
 // ── asin ──────────────────────────────────────────────────────────────────────
@@ -107,8 +104,6 @@ fn test_is_inf_maps_to_is_infinite() {
         "is_inf() should map to is_infinite or is_inf; source:\n{}", src.source
     );
 }
-
-// ── Phase 13 array extended — these work with current TypeInferrer ────────────
 
 #[test]
 fn test_array_duplicate_passes_false() {

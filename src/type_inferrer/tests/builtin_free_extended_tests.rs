@@ -1,9 +1,6 @@
 use super::*;
 
-// Phase 13 extended math + Phase 14 misc builtins — currently missing from
-// is_builtin() / builtin_ret() in type_inferrer/mod.rs.
-//
-// These tests will FAIL until Phase 14 adds the missing entries.
+// Extended math + misc builtins — tests for is_builtin() / builtin_ret() in type_inferrer/mod.rs.
 
 // ── asin ──────────────────────────────────────────────────────────────────────
 
@@ -169,8 +166,6 @@ fn test_is_zero_approx_return_type_is_bool() {
     let v = result.file.items[0].as_class_var().unwrap();
     assert_eq!(v.inferred_type, Some(InferredType::Bool));
 }
-
-// ── Phase 14 misc builtins ────────────────────────────────────────────────────
 
 // ── smoothstep ────────────────────────────────────────────────────────────────
 

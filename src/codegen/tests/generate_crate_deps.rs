@@ -72,7 +72,6 @@ fn test_crate_deps_no_duplicates() {
     assert_eq!(enemy_count, 1, "Enemy should appear exactly once in crate_deps");
 }
 
-// Method-signature dep scanning is fully implemented in Phase 2.
 // The following tests are active (no #[ignore]).
 
 #[test]

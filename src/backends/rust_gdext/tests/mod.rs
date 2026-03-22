@@ -33,26 +33,19 @@ mod rust_gdext_pipeline_fn;
 mod backend_consistency;
 mod integration;
 
-// ── Phase 3 tests ─────────────────────────────────────────────────────────────
 mod rust_gdext_api_map_signal_ops;
 
-// ── Phase 5 tests ─────────────────────────────────────────────────────────────
 mod rust_gdext_api_map_method_coverage;
 mod cli_wiring_tests;
 
-// ── Phase 9 tests ─────────────────────────────────────────────────────────────
 mod packed_array_pipeline;
 
-// ── Phase 10 tests ────────────────────────────────────────────────────────────
 mod io_pipeline;
 
-// ── Phase 12 tests ────────────────────────────────────────────────────────────
 mod node2d_pipeline;
 mod character_body_pipeline;
 
-// ── Phase 13 tests ────────────────────────────────────────────────────────────
 mod rigid_body_pipeline;
 mod audio_player_pipeline;
 
-// ── Phase 14 tests ────────────────────────────────────────────────────────────
 mod color_pipeline;

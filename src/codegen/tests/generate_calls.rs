@@ -50,7 +50,7 @@ fn test_unmapped_free_call_emitted_verbatim() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Phase 2 built-in calls — end-to-end codegen coverage
+// built-in calls — end-to-end codegen coverage
 // These verify that each built-in is routed through RustGdextApiMap (not emitted
 // verbatim as the raw GDScript call) across the full lex→parse→infer→generate
 // pipeline. The api_map unit tests cover the exact mapped form; these cover that
@@ -125,7 +125,7 @@ fn test_len_call_mapped_not_verbatim() {
 
 #[test]
 fn test_lambda_as_field_default_now_supported() {
-    // Phase 17: lambda as field default is now supported — emits Callable::from_fn
+    // lambda as field default is now supported — emits Callable::from_fn
     let src = full_pipeline("extends Node\nvar f: Callable = func(): pass\n");
     assert!(
         src.source.contains("Callable::from_fn"),

@@ -1,6 +1,5 @@
 use super::*;
 
-// ── parse_chained_assign.rs — Phase 8 ────────────────────────────────────────
 //
 // Tests that `a = b = value` parses into
 // `StmtKind::ChainedAssign { targets: Vec<Expr>, value: Expr }`.

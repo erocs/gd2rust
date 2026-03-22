@@ -5,16 +5,12 @@ use crate::lexer::lex;
 use crate::parser::parse;
 use crate::type_inferrer::infer;
 
-// ── cross_file_resolution_tests.rs — Phase 11 ────────────────────────────────
 //
 // Verifies that when the ClassRegistry is built with a full scan of user .gd
-// files (Phase 11 two-pass), the TypeInferrer can resolve method calls and
 // property accesses on user-defined class instances with correct return types.
 //
-// Before Phase 11: user class entries have empty methods/properties, so any
 // method call on a user-class receiver falls back to InferredType::Variant.
 //
-// After Phase 11: the registry knows `PlayerStats.get_health() -> int` and
 // method call expressions on `PlayerStats` instances resolve to `Int`.
 //
 // Fixture used: `tests/fixtures/cross_file_user_class.gd`
@@ -58,7 +54,6 @@ fn test_user_class_known_in_registry_no_error() {
 #[test]
 fn test_method_call_on_user_class_resolves_return_type() {
     // `ps.get_health()` on a PlayerStats param must resolve to Int after full scan.
-    // Before Phase 11 (no full scan): resolves to Variant.
     let registry = registry_with_player_stats();
     let result = infer_with(
         "extends Node\nfunc f(ps: PlayerStats) -> void:\n    var hp = ps.get_health()\n",

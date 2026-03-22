@@ -207,7 +207,7 @@ fn test_rotate_toward_expression_references_three_args() {
 // ── no spurious imports ───────────────────────────────────────────────────────
 
 #[test]
-fn test_phase18_math_functions_have_no_imports() {
+fn test_math_functions_have_no_imports() {
     let cases: &[(&str, &[InferredType])] = &[
         ("sinh",        &[InferredType::Float]),
         ("cosh",        &[InferredType::Float]),

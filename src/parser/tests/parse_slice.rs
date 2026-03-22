@@ -1,6 +1,5 @@
 use super::*;
 
-// ── parse_slice.rs — Phase 8 ──────────────────────────────────────────────────
 //
 // Tests that array slice syntax `arr[a:b]`, `arr[:b]`, `arr[a:]` each parse
 // into `ExprKind::Slice { object, start, stop }`.

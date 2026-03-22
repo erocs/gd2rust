@@ -18,8 +18,7 @@ fn test_inner_class_emitted_in_source() {
 
 #[test]
 fn test_inner_class_no_longer_skipped() {
-    // Phase 1 skipped inner classes entirely; Phase 3 must emit them.
-    // After implementation, the source must contain the Pickup struct definition.
+    // The source must contain the Pickup struct definition.
     let src = inner_class_src();
     assert!(
         src.source.contains("struct Pickup"),
@@ -115,8 +114,6 @@ fn test_multiple_inner_classes() {
     );
 }
 
-// ── Phase 7: inner class method emission ─────────────────────────────────────
-
 fn inner_class_with_method_src() -> GeneratedSource {
     full_pipeline(
         "extends Node\nclass_name OuterClass\n\nclass Pickup extends Resource:\n    var value: int\n\n    func get_value() -> int:\n        return value\n"
@@ -160,7 +157,6 @@ fn test_inner_class_method_name_emitted() {
 
 #[test]
 fn test_inner_class_method_no_unsupported_construct_error() {
-    // After Phase 7, inner class methods must NOT produce an UnsupportedConstruct error.
     let registry = ClassRegistry::build(RegistryConfig::builtin_only()).unwrap();
     let (tokens, _) = lex(
         "extends Node\nclass_name OuterClass\n\nclass Pickup extends Resource:\n    var value: int\n\n    func get_value() -> int:\n        return value\n",

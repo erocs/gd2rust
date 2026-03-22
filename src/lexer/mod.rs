@@ -182,7 +182,6 @@ impl Lexer {
         self.chars.get(self.pos + offset).copied()
     }
 
-
     fn tokenize(mut self) -> (Vec<Spanned<Token>>, Vec<LexError>) {
         let mut at_start_of_logical_line = true;
 

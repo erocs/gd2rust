@@ -1,7 +1,6 @@
 use super::*;
 
-// Phase 16: TypeInferrer recognition of Vector4i type.
-// InferredType::Vector4i is a new variant added in Phase 16.
+// TypeInferrer recognition of Vector4i type.
 
 // ── Vector4i type hint ─────────────────────────────────────────────────────────
 

@@ -1,6 +1,5 @@
 use super::*;
 
-// ── generate_optional.rs — Phase 11 ──────────────────────────────────────────
 //
 // Verifies code generation for Optional class fields and their null defaults:
 //
@@ -11,7 +10,6 @@ use super::*;
 // Also covers narrowed-type usage inside an if-block and ensures the emitted
 // Rust is structurally sensible (contains expected tokens, no TODO stubs).
 //
-// These tests require both Phase 11 features:
 //   (a) TypeInferrer produces Optional(Class("Node")) from `= null` on a class field
 //   (b) TypeMap already maps Optional(T) → Option<…>  (already present)
 //   (c) CodeGen emits `None` for Null expr in Optional context

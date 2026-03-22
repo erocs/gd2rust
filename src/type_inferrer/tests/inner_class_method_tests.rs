@@ -1,6 +1,5 @@
 use super::*;
 
-// ── inner_class_method_tests.rs — Phase 7 ────────────────────────────────────
 //
 // Verifies that the TypeInferrer processes `Func` items inside InnerClass blocks:
 //   - `inferred_return_type` is set on inner class functions
@@ -10,7 +9,6 @@ use super::*;
 //   - no errors when an inner class has methods
 //   - multiple funcs in a single inner class are all processed
 //
-// Before Phase 7 the inferrer passed inner class items through unchanged
 // (`Item::InnerClass(ic) => Item::InnerClass(ic)`), leaving all annotation
 // slots as `None`. These tests will fail until `annotate_inner_class` runs a
 // second pass over the inner class's `Item::Func` children.
@@ -97,7 +95,6 @@ fn test_inner_class_with_only_fields_no_error() {
 
 #[test]
 fn test_inner_class_with_method_no_error() {
-    // An inner class with a Func item must produce no inference errors after Phase 7.
     let result = infer_str(
         "extends Node\nclass_name Outer\n\nclass Pickup extends Resource:\n    var value: int\n\n    func get_value() -> int:\n        return value\n"
     );

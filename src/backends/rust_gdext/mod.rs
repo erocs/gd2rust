@@ -159,7 +159,6 @@ const INPUT_SINGLETON_METHODS: &[&str] = &[
     "get_axis",
     "get_vector",
     "is_anything_pressed",
-    // ── Phase 14: extended Input methods ──────────────────────────────────────
     "is_key_pressed",
     "is_mouse_button_pressed",
     "get_mouse_position",
@@ -288,25 +287,20 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
         ("grab_focus",              "self.base_mut().grab_focus()"),
         ("release_focus",           "self.base_mut().release_focus()"),
         ("has_focus",               "self.base().has_focus()"),
-        // ── Phase 15: Button / CheckBox ───────────────────────────────────────
         ("set_disabled",    "self.base_mut().set_disabled({0})"),
         ("is_disabled",     "self.base().is_disabled()"),
         ("set_pressed",     "self.base_mut().set_pressed({0})"),
         ("is_pressed",      "self.base().is_pressed()"),
-        // ── Phase 15: LineEdit ────────────────────────────────────────────────
         ("set_placeholder", "self.base_mut().set_placeholder({0}.into())"),
         ("get_placeholder", "self.base().get_placeholder()"),
         ("select_all",      "self.base_mut().select_all()"),
         ("deselect",        "self.base_mut().deselect()"),
-        // ── Phase 15: TextEdit ────────────────────────────────────────────────
         ("set_editable",    "self.base_mut().set_editable({0})"),
         ("is_editable",     "self.base().is_editable()"),
-        // ── Phase 15: Range / ProgressBar / Slider ────────────────────────────
         ("set_value",       "self.base_mut().set_value({0})"),
         ("get_value",       "self.base().get_value()"),
         ("set_min",         "self.base_mut().set_min({0})"),
         ("set_max",         "self.base_mut().set_max({0})"),
-        // ── Phase 15: Camera2D / Camera3D ─────────────────────────────────────
         ("make_current",            "self.base_mut().make_current()"),
         ("is_current",              "self.base().is_current()"),
         ("reset_smoothing",         "self.base_mut().reset_smoothing()"),
@@ -458,7 +452,6 @@ fn map_scene_tree_method(method: &str, _: &[InferredType]) -> Option<MappedCall>
 /// Map Color value method calls.
 fn map_color_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
     table_lookup(&[
-        // Phase 14
         ("clamp",          "{self}.clamp({0}, {1})"),
         ("darkened",       "{self}.darkened({0})"),
         ("inverted",       "{self}.inverted()"),
@@ -466,7 +459,6 @@ fn map_color_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
         ("lightened",      "{self}.lightened({0})"),
         ("to_html",        "{self}.to_html({0})"),
         ("to_rgba32",      "{self}.to_rgba32()"),
-        // Phase 16: extended Color methods
         ("blend",          "{self}.blend({0})"),
         ("contrasted",     "{self}.contrasted()"),
         ("get_h",          "{self}.h"),
@@ -560,7 +552,6 @@ fn map_vector_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
 
 /// Map Array method calls.
 fn map_array_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
-    // Phase 16: functional methods need block expressions — not suitable for table_lookup
     match method {
         "map" => return Some(MappedCall::new(
             "{ let _c = {0}; Array::from_iter({self}.iter_shared().map(|_x| _c.call(&[_x.to_variant()]))) }"
@@ -600,10 +591,8 @@ fn map_array_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
         ("shuffle",    "{self}.shuffle()"),
         ("size",       "{self}.len()"),
         ("sort",          "{self}.sort()"),
-        // Phase 16: functional / search extensions
         ("binary_search", "{self}.binary_search({0})"),
         ("find_last",     "{self}.rfind({0}, None)"),
-        // Phase 17: Array extensions
         ("fill",          "{self}.fill({0})"),
         ("resize",        "{self}.resize({0} as usize)"),
         ("rfind",         "{self}.rfind({0}, None)"),
@@ -627,7 +616,6 @@ fn map_dictionary_method(method: &str, _: &[InferredType]) -> Option<MappedCall>
         ("merge",          "{self}.extend_dictionary({0})"),
         ("size",           "{self}.len()"),
         ("values",         "{self}.values_array()"),
-        // Phase 17: Dictionary extensions
         ("find_key",       "{self}.find_key({0})"),
         ("get_or_add",     "{ let _k = {0}.to_variant(); if !{self}.contains_key(_k.clone()) {{ {self}.insert(_k.clone(), {1}.to_variant()); }} {self}.get_or_nil(_k) }"),
         ("make_read_only", "/* TODO: make_read_only() - not directly supported in gdext; dictionaries are always mutable in Rust */"),
@@ -656,7 +644,6 @@ fn map_gstring_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
         ("to_upper",    "{self}.to_upper()"),
         ("trim_prefix", "{self}.trim_prefix({0})"),
         ("trim_suffix", "{self}.trim_suffix({0})"),
-        // Phase 17: String extensions
         ("get_slice",   "{self}.get_slice({0}, {1} as i64)"),
         ("get_slicec",  "{self}.get_slicec({0} as i64, {1} as i64)"),
         ("count",       "{self}.count({0})"),
@@ -833,7 +820,6 @@ impl ApiMap for RustGdextApiMap {
             ("snapped",          "({0} / {1}).round() * {1}"),
             ("wrapi",            "({0} - {1}).rem_euclid({2} - {1}) + {1}"),
             ("wrapf",            "({0} - {1}).rem_euclid({2} - {1}) + {1}"),
-            // Phase 13: extended math
             ("log",              "{0}.ln()"),
             ("exp",              "{0}.exp()"),
             ("is_inf",           "{0}.is_infinite()"),
@@ -857,14 +843,12 @@ impl ApiMap for RustGdextApiMap {
             ("get_stack",        "/* TODO: get_stack() - not supported in gdext */"),
             ("inst_to_dict",     "/* TODO: inst_to_dict() - not supported in gdext */"),
             ("dict_to_inst",     "/* TODO: dict_to_inst() - not supported in gdext */"),
-            // Phase 14: misc builtins
             ("smoothstep",       "godot::global::smoothstep({0}, {1}, {2})"),
             ("ease",             "godot::global::ease({0}, {1})"),
             ("nearest_po2",      "{0}.next_power_of_two()"),
             ("hash",             "godot::global::hash({0})"),
             ("var_to_str",       "godot::global::var_to_str({0})"),
             ("str_to_var",       "godot::global::str_to_var({0})"),
-            // Phase 15: free math extensions
             ("posmod",              "{0}.rem_euclid({1})"),
             ("move_toward",         "godot::global::move_toward({0}, {1}, {2})"),
             ("pingpong",            "godot::global::pingpong({0}, {1})"),
@@ -872,7 +856,6 @@ impl ApiMap for RustGdextApiMap {
             ("bezier_interpolate",  "godot::global::bezier_interpolate({0}, {1}, {2}, {3}, {4})"),
             ("db_to_linear",        "10f64.powf({0} / 20.0)"),
             ("linear_to_db",        "20.0 * {0}.log10()"),
-            // Phase 17: misc free functions
             ("lerp_angle",          "godot::global::lerp_angle({0}, {1}, {2})"),
             ("remap",               "godot::global::remap({0}, {1}, {2}, {3}, {4})"),
             ("char",                "char::from_u32({0} as u32).map(|c| c.to_string()).unwrap_or_default()"),
@@ -881,7 +864,6 @@ impl ApiMap for RustGdextApiMap {
             ("var_to_bytes",        "godot::global::var_to_bytes({0})"),
             ("type_string",         "godot::global::type_string({0})"),
             ("is_same",             "godot::global::is_same(&{0}, &{1})"),
-            // Phase 18: type-specialized scalar variants
             ("absf",     "{0}.abs()"),
             ("absi",     "{0}.abs()"),
             ("ceilf",    "{0}.ceil()"),
@@ -901,11 +883,9 @@ impl ApiMap for RustGdextApiMap {
             ("snappedf", "({0} / {1}).round() * {1}"),
             ("snappedi", "(({0} / {1} as f64).round() as i64) * {1}"),
             ("lerpf",    "{0} + ({1} - {0}) * {2}"),
-            // Phase 18: hyperbolic trig
             ("sinh",     "{0}.sinh()"),
             ("cosh",     "{0}.cosh()"),
             ("tanh",     "{0}.tanh()"),
-            // Phase 18: angular / geometric math
             ("angle_difference",              "godot::global::angle_difference({0}, {1})"),
             ("is_finite",                     "{0}.is_finite()"),
             ("bezier_derivative",             "godot::global::bezier_derivative({0}, {1}, {2}, {3}, {4})"),
@@ -913,12 +893,10 @@ impl ApiMap for RustGdextApiMap {
             ("cubic_interpolate_in_time",     "godot::global::cubic_interpolate_in_time({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})"),
             ("cubic_interpolate_angle_in_time", "godot::global::cubic_interpolate_angle_in_time({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})"),
             ("rotate_toward",                 "godot::global::rotate_toward({0}, {1}, {2})"),
-            // Phase 18: instance / reflection utilities
             ("is_instance_of",        "/* TODO: is_instance_of() - use 'is' pattern matching or .is_class() instead */"),
             ("is_instance_id_valid",  "InstanceId::try_from_i64({0}).is_some()"),
             ("Color8",                "Color::from_rgba8({0} as u8, {1} as u8, {2} as u8, {3} as u8)"),
             ("error_string",          "godot::global::error_string({0})"),
-            // Phase 18: misc print / random utilities
             ("printraw",              "print!(\"{{}}\", {0})"),
             ("print_stack",           "/* TODO: print_stack() - not supported in gdext */"),
             ("randomize",             "/* TODO: randomize() - not directly supported; use rand::thread_rng() with a seed instead */"),
@@ -949,70 +927,60 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // Phase 12: Callable value methods
         if matches!(receiver_type, InferredType::Callable) {
             if let Some(mc) = map_callable_method(method, arg_types) {
                 return Some(mc);
             }
         }
 
-        // Phase 16: Transform3D value methods
         if matches!(receiver_type, InferredType::Transform3D) {
             if let Some(mc) = map_transform3d_method(method, arg_types) {
                 return Some(mc);
             }
         }
 
-        // Phase 16: Vector4i value methods
         if matches!(receiver_type, InferredType::Vector4i) {
             if let Some(mc) = map_vector4i_method(method, arg_types) {
                 return Some(mc);
             }
         }
 
-        // Phase 14: Color value methods
         if matches!(receiver_type, InferredType::Color) {
             if let Some(mc) = map_color_method(method, arg_types) {
                 return Some(mc);
             }
         }
 
-        // Phase 15: Rect2 / Rect2i value methods
         if matches!(receiver_type, InferredType::Rect2 | InferredType::Rect2i) {
             if let Some(mc) = map_rect2_method(method, arg_types) {
                 return Some(mc);
             }
         }
 
-        // Phase 15: Transform2D value methods
         if matches!(receiver_type, InferredType::Transform2D) {
             if let Some(mc) = map_transform2d_method(method, arg_types) {
                 return Some(mc);
             }
         }
 
-        // Phase 15: Basis value methods
         if matches!(receiver_type, InferredType::Basis) {
             if let Some(mc) = map_basis_method(method, arg_types) {
                 return Some(mc);
             }
         }
 
-        // Phase 15: Quaternion value methods
         if matches!(receiver_type, InferredType::Quaternion) {
             if let Some(mc) = map_quaternion_method(method, arg_types) {
                 return Some(mc);
             }
         }
 
-        // Phase 15: Plane value methods
         if matches!(receiver_type, InferredType::Plane) {
             if let Some(mc) = map_plane_method(method, arg_types) {
                 return Some(mc);
             }
         }
 
-        // Phase 15: AABB value methods
         if matches!(receiver_type, InferredType::Aabb) {
             if let Some(mc) = map_aabb_method(method, arg_types) {
                 return Some(mc);
@@ -1040,7 +1008,6 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // Phase 9: Packed array methods
         if matches!(receiver_type,
             InferredType::PackedByteArray   |
             InferredType::PackedInt32Array  |
@@ -1073,7 +1040,6 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // Phase 13: AudioStreamPlayer / AudioStreamPlayer2D / AudioStreamPlayer3D
         if let InferredType::Class(class) = receiver_type {
             if class == "AudioStreamPlayer"
                 || class == "AudioStreamPlayer2D"
@@ -1085,7 +1051,6 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // Phase 13: SceneTree (not a Node subclass — accessed via get_tree())
         if let InferredType::Class(class) = receiver_type {
             if class == "SceneTree" {
                 if let Some(mc) = map_scene_tree_method(method, arg_types) {
@@ -1094,7 +1059,6 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // Phase 9: specific Node subclass APIs (Timer, AnimationPlayer, Tween)
         if let InferredType::Class(class) = receiver_type {
             if class == "Timer" {
                 if let Some(mc) = map_timer_method(method, arg_types) {
@@ -1113,7 +1077,6 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // Phase 10: I/O and utility class APIs
         if let InferredType::Class(class) = receiver_type {
             if class == "RegEx" {
                 if let Some(mc) = map_regex_method(method, arg_types) {

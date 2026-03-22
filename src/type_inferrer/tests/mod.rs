@@ -81,29 +81,21 @@ mod assign_tests;
 mod return_stmt_tests;
 mod match_arm_tests;
 
-// ── Phase 3 tests ─────────────────────────────────────────────────────────────
 mod infer_tool_static;
 
-// ── Phase 5 tests ─────────────────────────────────────────────────────────────
 mod property_tests;
 
-// ── Phase 6 tests ─────────────────────────────────────────────────────────────
 mod string_format_tests;
 
-// ── Phase 7 tests ─────────────────────────────────────────────────────────────
 mod inner_class_method_tests;
 
-// ── Phase 11 tests ────────────────────────────────────────────────────────────
 mod narrowing_tests;
 mod optional_type_tests;
 mod cross_file_resolution_tests;
 
-// ── Phase 14 tests ────────────────────────────────────────────────────────────
 mod builtin_free_extended_tests;
 
-// ── Phase 15 tests ────────────────────────────────────────────────────────────
 mod builtin_geometry_constructors;
 
-// ── Phase 16 tests ────────────────────────────────────────────────────────────
 mod property_accessor_types;
 mod vector4i_type;

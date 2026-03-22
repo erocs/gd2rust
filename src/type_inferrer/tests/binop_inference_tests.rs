@@ -127,8 +127,6 @@ fn test_binop_no_diagnostics_for_numeric() {
     assert!(no_errors(&result));
 }
 
-// ── Phase 5 tests: Is/IsNot/In/NotIn/Pow/As ───────────────────────────────────
-
 #[test]
 fn test_is_operator_gives_bool() {
     let result = infer_extends("Node", "func check(n: Node) -> bool:\n    return n is Node\n");

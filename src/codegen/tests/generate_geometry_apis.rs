@@ -1,7 +1,6 @@
 use super::*;
 
-// Phase 15 geometry type and free function pipeline tests.
-// These verify the full lex→parse→infer→generate pipeline for Phase 15 APIs.
+// geometry type and free function pipeline tests.
 
 // ── posmod ────────────────────────────────────────────────────────────────────
 

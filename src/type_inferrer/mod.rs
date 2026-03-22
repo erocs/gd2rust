@@ -1032,15 +1032,12 @@ fn is_builtin(name: &str) -> bool {
         | "sign" | "is_nan" | "lerp" | "snapped" | "wrapi" | "wrapf"
         | "str" | "int" | "float" | "typeof" | "is_instance_valid"
         | "randi" | "randf" | "randi_range" | "randf_range" | "seed"
-        // ── Phase 13 extended math ────────────────────────────────────────────
         | "log" | "exp" | "is_inf"
         | "fmod" | "fposmod"
         | "inverse_lerp" | "is_equal_approx" | "is_zero_approx"
-        // ── Phase 14 misc builtins ────────────────────────────────────────────
         | "smoothstep" | "ease"
         | "nearest_po2" | "hash"
         | "var_to_str" | "str_to_var"
-        // ── Phase 15 free math extensions ────────────────────────────────────
         | "posmod"
         | "move_toward" | "pingpong"
         | "cubic_interpolate" | "bezier_interpolate"
@@ -1065,17 +1062,14 @@ fn builtin_ret(name: &str, arg_types: &[InferredType]) -> InferredType {
         "range" => InferredType::TypedArray(Box::new(InferredType::Int)),
         "abs" | "sign" | "min" | "max" | "clamp" =>
             arg_types.first().cloned().unwrap_or(InferredType::Variant),
-        // ── Phase 13 extended math ────────────────────────────────────────────
         "asin" | "acos" | "atan"
         | "log" | "exp"
         | "fmod" | "fposmod"
         | "inverse_lerp" => InferredType::Float,
         "is_inf" | "is_equal_approx" | "is_zero_approx" => InferredType::Bool,
-        // ── Phase 14 misc builtins ────────────────────────────────────────────
         "smoothstep" | "ease" => InferredType::Float,
         "nearest_po2" | "hash" => InferredType::Int,
         "var_to_str" => InferredType::GdString,
-        // ── Phase 15 free math extensions ────────────────────────────────────
         "posmod" => InferredType::Int,
         "move_toward" | "pingpong"
         | "cubic_interpolate" | "bezier_interpolate"

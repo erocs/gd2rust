@@ -1,6 +1,5 @@
 use super::*;
 
-// ── parse_assert_breakpoint.rs — Phase 6 ─────────────────────────────────────
 //
 // Tests that `assert(cond)`, `assert(cond, msg)`, and `breakpoint` are each
 // parsed into the correct AST statement kind.

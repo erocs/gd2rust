@@ -1,6 +1,5 @@
 use super::*;
 
-// ── optional_type_tests.rs — Phase 11 ────────────────────────────────────────
 //
 // Verifies that a ClassVar with a class type-hint and a null default value is
 // inferred as `InferredType::Optional(Box<Class("…")>)`, not as `Class("…")`.
@@ -12,7 +11,6 @@ use super::*;
 // The `Optional` variant already exists in `InferredType`.  The gap being
 // tested here is that the TypeInferrer does not currently produce it: when a
 // type-hint is present the initializer is checked only for the annotated type,
-// ignoring a null literal.  Phase 11 fixes `process_class_var` to detect a
 // null initializer on a class-typed field and wrap the type in Optional.
 //
 // Tests also verify that:

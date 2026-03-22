@@ -74,8 +74,6 @@ fn test_file_debug_clone_eq() {
     let _ = format!("{f:?}");
 }
 
-// ── Phase 3 tests ─────────────────────────────────────────────────────────────
-
 #[test]
 fn test_file_has_is_tool_field() {
     // is_tool must default to false (non-tool classes are the common case).

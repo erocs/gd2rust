@@ -106,8 +106,6 @@ fn test_class_cargo_toml_multiple_crate_deps() {
     assert!(cargo.contains("gamemanager"));
 }
 
-// ── Phase 4 tests — external_crate_deps ──────────────────────────────────────
-
 #[test]
 fn test_gdext_coroutines_dep_emitted_as_version_not_path() {
     let dir = tempfile::tempdir().unwrap();

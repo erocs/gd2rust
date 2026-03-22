@@ -1,7 +1,7 @@
 use super::*;
 use std::io::Write as IoWrite;
 
-// Phase 16: Supplemental extension_apis loading tests.
+// Supplemental extension_apis loading tests.
 // RegistryConfig::extension_apis paths are loaded by build() after the builtin
 // DB and merged with or_insert — builtin entries always win.
 

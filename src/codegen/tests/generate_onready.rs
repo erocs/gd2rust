@@ -20,7 +20,7 @@ fn test_onready_with_dollar_default_does_not_generate_init() {
 
 #[test]
 fn test_onready_field_type_is_option_gd() {
-    // Phase 3: @onready vars must be emitted as Option<Gd<T>>, not Gd<T>.
+    // @onready vars must be emitted as Option<Gd<T>>, not Gd<T>.
     let src = full_pipeline("extends Node\nclass_name Demo\n@onready var label: Label\n");
     assert!(
         src.source.contains("Option<Gd<Label>>"),
@@ -30,7 +30,7 @@ fn test_onready_field_type_is_option_gd() {
 
 #[test]
 fn test_onready_field_has_no_onready_attribute() {
-    // Phase 3: #[onready] must NOT be emitted on the struct field.
+    // #[onready] must NOT be emitted on the struct field.
     // The assignment happens in fn ready() instead.
     let src = full_pipeline("extends Node\nclass_name Demo\n@onready var label: Label\n");
     assert!(

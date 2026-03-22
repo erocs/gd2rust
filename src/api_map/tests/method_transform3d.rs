@@ -3,7 +3,7 @@ use super::*;
 fn t3d() -> InferredType { InferredType::Transform3D }
 fn v3() -> InferredType { InferredType::Vector3 }
 
-// Phase 16: Transform3D method mappings.
+// Transform3D method mappings.
 // Each GDScript method on Transform3D must map to a Rust gdext expression.
 
 // ── affine_inverse ─────────────────────────────────────────────────────────────

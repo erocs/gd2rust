@@ -1,6 +1,5 @@
 use super::*;
 
-// ── generate_slice.rs — Phase 8 ───────────────────────────────────────────────
 //
 // Verifies that array slice expressions emit Rust range-based array access.
 //
@@ -11,7 +10,6 @@ use super::*;
 // The tests accept any of these forms; they just check the structural shape of
 // the output, not byte-exact formatting.
 //
-// These tests require ExprKind::Slice and corresponding codegen arm (Phase 8).
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── arr[a:b] ──────────────────────────────────────────────────────────────────

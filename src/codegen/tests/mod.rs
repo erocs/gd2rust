@@ -68,49 +68,26 @@ mod generate_crate_deps;
 mod generate_errors;
 mod generate_statements;
 mod generate_control_flow;
-
-// ── Phase 3 tests ─────────────────────────────────────────────────────────────
 mod generate_tool;
 mod generate_onready;
 mod generate_match;
 mod generate_inner_class;
 mod generate_static_var;
 mod generate_signal_emission;
-
-// ── Phase 4 tests ─────────────────────────────────────────────────────────────
 mod generate_coroutine;
-
-// ── Phase 5 tests ─────────────────────────────────────────────────────────────
 mod generate_binary_ops;
 mod generate_lambda;
 mod generate_dict;
 mod generate_property;
-
-// ── Phase 6 tests ─────────────────────────────────────────────────────────────
 mod generate_assert;
 mod generate_string_format;
-
-// ── Phase 7 tests ─────────────────────────────────────────────────────────────
-// Inner class method tests are in generate_inner_class (extended from Phase 3)
-
-// ── Phase 8 tests ─────────────────────────────────────────────────────────────
 mod generate_slice;
 mod generate_annotations_extended;
-
-// ── Phase 11 tests ────────────────────────────────────────────────────────────
+mod generate_annotations_abstract;
 mod generate_optional;
-
-// ── Phase 14 tests ────────────────────────────────────────────────────────────
-mod generate_phase13_apis;
-
-// ── Phase 15 tests ────────────────────────────────────────────────────────────
+mod generate_math_extended;
 mod generate_geometry_apis;
-
-// ── Phase 16 tests ────────────────────────────────────────────────────────────
 mod generate_property_accessors;
-
-// ── Phase 17 tests ────────────────────────────────────────────────────────────
 mod generate_stringname;
 mod generate_multiline_string;
-mod generate_annotations_phase17;
 mod generate_await_callable;

@@ -18,7 +18,6 @@ fn test_match_emits_rust_match_keyword() {
 
 #[test]
 fn test_match_no_todo_comment() {
-    // The TODO stub must be gone after Phase 3 implementation.
     let src = simple_match_src();
     assert!(
         !src.source.contains("// TODO: match"),
@@ -138,8 +137,6 @@ fn test_match_in_function_body() {
         "expected 'match x' inside fn do_match body:\n{}", src.source
     );
 }
-
-// ── Phase 17: Negative literal match patterns ─────────────────────────────────
 
 #[test]
 fn test_negative_int_match_pattern_emits_negative_literal() {
