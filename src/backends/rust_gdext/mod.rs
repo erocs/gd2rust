@@ -251,6 +251,12 @@ fn map_vector_method(method: &str, arg_types: &[InferredType]) -> Option<MappedC
         }
         // lerp takes (to, weight)
         "lerp" => MappedCall::new(format!("{{self}}.{method}({{0}}, {{1}})")),
+        // Phase 10: extended vector methods — one-arg
+        "angle_to" | "direction_to" | "bounce" | "reflect" | "project" | "slide" => {
+            MappedCall::new(format!("{{self}}.{method}({{0}})"))
+        }
+        // Phase 10: move_toward takes (target, delta)
+        "move_toward" => MappedCall::new("{self}.move_toward({0}, {1})"),
         _ => return None,
     };
     let _ = arg_types; // suppress unused warning
@@ -307,6 +313,17 @@ fn map_gstring_method(method: &str, _arg_types: &[InferredType]) -> Option<Mappe
         "split"        => MappedCall::new("{self}.split({0})"),
         "strip_edges"  => MappedCall::new("{self}.trim()"),
         "to_int"       => MappedCall::new("{self}.to_int()"),
+        // Phase 10: extended string methods
+        "to_float"     => MappedCall::new("{self}.to_float()"),
+        "repeat"       => MappedCall::new("{self}.repeat({0})"),
+        "substr"       => MappedCall::new("{self}.substr({0}, {1})"),
+        "trim_prefix"  => MappedCall::new("{self}.trim_prefix({0})"),
+        "trim_suffix"  => MappedCall::new("{self}.trim_suffix({0})"),
+        "split_floats" => MappedCall::new("{self}.split_floats({0})"),
+        // No direct gdext equivalent — emit a comment stub
+        "format"       => MappedCall::new("/* {self}.format({0}) — use format!() manually */"),
+        "pad_zeros"    => MappedCall::new("/* {self}.pad_zeros({0}) — use format!(\"{:0>width$}\", {self}, width = {0} as usize) */"),
+        "pad_decimals" => MappedCall::new("/* {self}.pad_decimals({0}) — use format!(\"{:.prec$}\", {self}, prec = {0} as usize) */"),
         _ => return None,
     };
     Some(mc)
@@ -374,6 +391,42 @@ fn map_tween_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedC
         "set_trans"    => MappedCall::new("{self}.set_trans({0})"),
         "set_ease"     => MappedCall::new("{self}.set_ease({0})"),
         "kill"         => MappedCall::new("{self}.stop()"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map RegEx method calls.
+fn map_regex_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "compile"    => MappedCall::new("{self}.compile({0})"),
+        "search"     => MappedCall::new("{self}.search({0})"),
+        "search_all" => MappedCall::new("{self}.search_all({0})"),
+        "sub"        => MappedCall::new("{self}.sub({0}, {1})"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map FileAccess method calls (including the static `open` constructor).
+fn map_file_access_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "open"         => MappedCall::new("FileAccess::open({0}, {1})"),
+        "get_as_text"  => MappedCall::new("{self}.get_as_text()"),
+        "store_string" => MappedCall::new("{self}.store_string({0})"),
+        "close"        => MappedCall::new("{self}.close()"),
+        "get_line"     => MappedCall::new("{self}.get_line()"),
+        "eof_reached"  => MappedCall::new("{self}.eof_reached()"),
+        _ => return None,
+    };
+    Some(mc)
+}
+
+/// Map JSON singleton method calls.
+fn map_json_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "parse"     => MappedCall::new("Json::singleton().parse_string({0})"),
+        "stringify" => MappedCall::new("Json::singleton().stringify({0})"),
         _ => return None,
     };
     Some(mc)
@@ -458,6 +511,12 @@ impl ApiMap for RustGdextApiMap {
             "float"            => MappedCall::new("{0} as f64"),
             "typeof"           => MappedCall::new("{0}.get_type()"),
             "is_instance_valid" => MappedCall::new("{0}.is_instance_valid()"),
+
+            // ── Phase 10: resource loading ────────────────────────────────────
+            "load" =>
+                MappedCall::new("ResourceLoader::singleton().load({0}.into(), \"\".into(), ResourceLoader::CacheMode::REUSE)"),
+            "preload" =>
+                MappedCall::new("ResourceLoader::singleton().load({0}.into(), \"\".into(), ResourceLoader::CacheMode::REUSE) /* preload */"),
 
             // ── random ────────────────────────────────────────────────────────
             "randi" => MappedCall::with_import("rand::random::<i64>()", "use rand;"),
@@ -568,6 +627,25 @@ impl ApiMap for RustGdextApiMap {
             }
             if class == "Tween" {
                 if let Some(mc) = map_tween_method(method, arg_types) {
+                    return Some(mc);
+                }
+            }
+        }
+
+        // Phase 10: I/O and utility class APIs
+        if let InferredType::Class(class) = receiver_type {
+            if class == "RegEx" {
+                if let Some(mc) = map_regex_method(method, arg_types) {
+                    return Some(mc);
+                }
+            }
+            if class == "FileAccess" {
+                if let Some(mc) = map_file_access_method(method, arg_types) {
+                    return Some(mc);
+                }
+            }
+            if class == "JSON" {
+                if let Some(mc) = map_json_method(method, arg_types) {
                     return Some(mc);
                 }
             }

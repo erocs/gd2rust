@@ -80,3 +80,11 @@ mod method_timer;
 mod method_animation_player;
 mod method_tween;
 mod free_print_extended;
+
+// ── Phase 10 tests ────────────────────────────────────────────────────────────
+mod method_string_extended;
+mod method_vector_extended;
+mod method_regex;
+mod method_file_access;
+mod free_load_preload;
+mod free_json;

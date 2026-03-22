@@ -42,3 +42,6 @@ mod cli_wiring_tests;
 
 // ── Phase 9 tests ─────────────────────────────────────────────────────────────
 mod packed_array_pipeline;
+
+// ── Phase 10 tests ────────────────────────────────────────────────────────────
+mod io_pipeline;
