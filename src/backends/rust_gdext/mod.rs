@@ -215,8 +215,92 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
             MappedCall::new("self.base_mut().set_process({0})"),
         "set_physics_process" =>
             MappedCall::new("self.base_mut().set_physics_process({0})"),
+        // ── Phase 12: Node2D / Node3D spatial methods ──────────────────────────
+        "get_position" =>
+            MappedCall::new("self.base().get_position()"),
+        "set_position" =>
+            MappedCall::new("self.base_mut().set_position({0})"),
+        "get_rotation" =>
+            MappedCall::new("self.base().get_rotation()"),
+        "set_rotation" =>
+            MappedCall::new("self.base_mut().set_rotation({0})"),
+        "get_scale" =>
+            MappedCall::new("self.base().get_scale()"),
+        "set_scale" =>
+            MappedCall::new("self.base_mut().set_scale({0})"),
+        "get_global_position" =>
+            MappedCall::new("self.base().get_global_position()"),
+        "set_global_position" =>
+            MappedCall::new("self.base_mut().set_global_position({0})"),
+        "translate" =>
+            MappedCall::new("self.base_mut().translate({0})"),
+        "rotate" =>
+            MappedCall::new("self.base_mut().rotate({0})"),
+        "look_at" =>
+            MappedCall::new("self.base_mut().look_at({0})"),
+        "to_local" =>
+            MappedCall::new("self.base().to_local({0})"),
+        "to_global" =>
+            MappedCall::new("self.base().to_global({0})"),
+        // ── Phase 12: CharacterBody2D / CharacterBody3D movement API ───────────
+        "move_and_slide" =>
+            MappedCall::new("self.base_mut().move_and_slide()"),
+        "move_and_collide" =>
+            MappedCall::new("self.base_mut().move_and_collide({0})"),
+        "is_on_floor" =>
+            MappedCall::new("self.base().is_on_floor()"),
+        "is_on_wall" =>
+            MappedCall::new("self.base().is_on_wall()"),
+        "is_on_ceiling" =>
+            MappedCall::new("self.base().is_on_ceiling()"),
+        "get_slide_collision_count" =>
+            MappedCall::new("self.base().get_slide_collision_count()"),
+        "get_last_slide_collision" =>
+            MappedCall::new("self.base().get_last_slide_collision()"),
+        "get_floor_normal" =>
+            MappedCall::new("self.base().get_floor_normal()"),
+        "get_wall_normal" =>
+            MappedCall::new("self.base().get_wall_normal()"),
+        "apply_floor_snap" =>
+            MappedCall::new("self.base_mut().apply_floor_snap()"),
+        // ── Phase 12: Area2D / Area3D overlap queries ──────────────────────────
+        "get_overlapping_bodies" =>
+            MappedCall::new("self.base().get_overlapping_bodies()"),
+        "get_overlapping_areas" =>
+            MappedCall::new("self.base().get_overlapping_areas()"),
+        "has_overlapping_bodies" =>
+            MappedCall::new("self.base().has_overlapping_bodies()"),
+        "has_overlapping_areas" =>
+            MappedCall::new("self.base().has_overlapping_areas()"),
+        "set_monitoring" =>
+            MappedCall::new("self.base_mut().set_monitoring({0})"),
+        "set_monitorable" =>
+            MappedCall::new("self.base_mut().set_monitorable({0})"),
         _ => return None,
     };
+    Some(mc)
+}
+
+/// Map Callable value method calls.
+fn map_callable_method(method: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
+    let mc = match method {
+        "is_valid"       => MappedCall::new("{self}.is_valid()"),
+        "call"           => {
+            if arg_types.is_empty() {
+                MappedCall::new("{self}.call(&[])")
+            } else {
+                let args: Vec<String> = (0..arg_types.len())
+                    .map(|i| format!("{{{i}}}.to_variant()"))
+                    .collect();
+                MappedCall::new(format!("{{self}}.call(&[{}])", args.join(", ")))
+            }
+        }
+        "call_deferred"  => MappedCall::new("{self}.call_deferred(&[])"),
+        "bind"           => MappedCall::new("{self}.bind(&[{0}.to_variant()])"),
+        "unbind"         => MappedCall::new("{self}.unbind({0})"),
+        _ => return None,
+    };
+    let _ = arg_types;
     Some(mc)
 }
 
@@ -552,9 +636,19 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // Vector2/3/4 methods
-        if matches!(receiver_type, InferredType::Vector2 | InferredType::Vector3 | InferredType::Vector4) {
+        // Vector2/3/4 methods (and integer variants Vector2i/Vector3i)
+        if matches!(receiver_type,
+            InferredType::Vector2  | InferredType::Vector3  | InferredType::Vector4 |
+            InferredType::Vector2i | InferredType::Vector3i
+        ) {
             if let Some(mc) = map_vector_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Phase 12: Callable value methods
+        if matches!(receiver_type, InferredType::Callable) {
+            if let Some(mc) = map_callable_method(method, arg_types) {
                 return Some(mc);
             }
         }

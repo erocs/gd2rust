@@ -45,3 +45,7 @@ mod packed_array_pipeline;
 
 // ── Phase 10 tests ────────────────────────────────────────────────────────────
 mod io_pipeline;
+
+// ── Phase 12 tests ────────────────────────────────────────────────────────────
+mod node2d_pipeline;
+mod character_body_pipeline;

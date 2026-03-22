@@ -88,3 +88,10 @@ mod method_regex;
 mod method_file_access;
 mod free_load_preload;
 mod free_json;
+
+// ── Phase 12 tests ────────────────────────────────────────────────────────────
+mod method_node2d_node3d;
+mod method_character_body;
+mod method_callable;
+mod method_vector_integer;
+mod method_area2d;
