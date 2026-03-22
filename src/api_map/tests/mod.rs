@@ -134,3 +134,8 @@ mod free_misc_phase17;
 mod method_string_phase17;
 mod method_array_phase17;
 mod method_dict_phase17;
+
+// ── Phase 18 tests ────────────────────────────────────────────────────────────
+mod free_scalar_typed;
+mod free_math_phase18;
+mod free_instance_utils;

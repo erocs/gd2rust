@@ -608,8 +608,8 @@ fn map_array_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
         ("resize",        "{self}.resize({0} as usize)"),
         ("rfind",         "{self}.rfind({0}, None)"),
         ("sort_custom",   "{ let _c = {0}; {self}.sort_unstable_by(|_a, _b| if _c.call(&[_a.clone(), _b.clone()]).to::<bool>().unwrap_or(false) {{ std::cmp::Ordering::Less }} else {{ std::cmp::Ordering::Greater }}); }"),
-        ("make_read_only","/* make_read_only: not directly supported in gdext; Array is always mutable in Rust */"),
-        ("is_read_only",  "false /* is_read_only: always false in gdext */"),
+        ("make_read_only","/* TODO: make_read_only() - not directly supported in gdext; arrays are always mutable in Rust */"),
+        ("is_read_only",  "false /* TODO: is_read_only() always returns false in gdext */"),
     ], method)
 }
 
@@ -630,8 +630,8 @@ fn map_dictionary_method(method: &str, _: &[InferredType]) -> Option<MappedCall>
         // Phase 17: Dictionary extensions
         ("find_key",       "{self}.find_key({0})"),
         ("get_or_add",     "{ let _k = {0}.to_variant(); if !{self}.contains_key(_k.clone()) {{ {self}.insert(_k.clone(), {1}.to_variant()); }} {self}.get_or_nil(_k) }"),
-        ("make_read_only", "/* make_read_only: not directly supported in gdext */"),
-        ("is_read_only",   "false /* is_read_only: always false in gdext */"),
+        ("make_read_only", "/* TODO: make_read_only() - not directly supported in gdext; dictionaries are always mutable in Rust */"),
+        ("is_read_only",   "false /* TODO: is_read_only() always returns false in gdext */"),
     ], method)
 }
 
@@ -641,10 +641,10 @@ fn map_gstring_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
         ("begins_with", "{self}.begins_with({0})"),
         ("contains",    "{self}.contains({0})"),
         ("ends_with",   "{self}.ends_with({0})"),
-        ("format",      "/* {self}.format({0}) — use format!() manually */"),
+        ("format",      "/* TODO: {self}.format({0}) - use format!() with named placeholders manually */"),
         ("length",      "{self}.len()"),
-        ("pad_decimals","/* {self}.pad_decimals({0}) — use format!(\"{:.prec$}\", {self}, prec = {0} as usize) */"),
-        ("pad_zeros",   "/* {self}.pad_zeros({0}) — use format!(\"{:0>width$}\", {self}, width = {0} as usize) */"),
+        ("pad_decimals","/* TODO: {self}.pad_decimals({0}) - use format!(\"{:.prec$}\", {self}, prec = {0} as usize) */"),
+        ("pad_zeros",   "/* TODO: {self}.pad_zeros({0}) - use format!(\"{:0>width$}\", {self}, width = {0} as usize) */"),
         ("repeat",      "{self}.repeat({0})"),
         ("split",       "{self}.split({0})"),
         ("split_floats","{self}.split_floats({0})"),
@@ -850,13 +850,13 @@ impl ApiMap for RustGdextApiMap {
             ("is_instance_valid","{0}.is_instance_valid()"),
             // resource loading
             ("load",    "ResourceLoader::singleton().load({0}.into(), \"\".into(), ResourceLoader::CacheMode::REUSE)"),
-            ("preload", "ResourceLoader::singleton().load({0}.into(), \"\".into(), ResourceLoader::CacheMode::REUSE) /* preload */"),
+            ("preload", "ResourceLoader::singleton().load({0}.into(), \"\".into(), ResourceLoader::CacheMode::REUSE)"),
             // random (no import)
-            ("seed",             "/* seed: not directly supported in rand */"),
+            ("seed",             "/* TODO: seed() - not directly supported; use rand::SeedableRng instead */"),
             // GDScript-only
-            ("get_stack",        "/* get_stack() is not supported in gdext */"),
-            ("inst_to_dict",     "/* inst_to_dict() is not supported in gdext */"),
-            ("dict_to_inst",     "/* dict_to_inst() is not supported in gdext */"),
+            ("get_stack",        "/* TODO: get_stack() - not supported in gdext */"),
+            ("inst_to_dict",     "/* TODO: inst_to_dict() - not supported in gdext */"),
+            ("dict_to_inst",     "/* TODO: dict_to_inst() - not supported in gdext */"),
             // Phase 14: misc builtins
             ("smoothstep",       "godot::global::smoothstep({0}, {1}, {2})"),
             ("ease",             "godot::global::ease({0}, {1})"),
@@ -881,6 +881,48 @@ impl ApiMap for RustGdextApiMap {
             ("var_to_bytes",        "godot::global::var_to_bytes({0})"),
             ("type_string",         "godot::global::type_string({0})"),
             ("is_same",             "godot::global::is_same(&{0}, &{1})"),
+            // Phase 18: type-specialized scalar variants
+            ("absf",     "{0}.abs()"),
+            ("absi",     "{0}.abs()"),
+            ("ceilf",    "{0}.ceil()"),
+            ("ceili",    "{0}.ceil() as i64"),
+            ("floorf",   "{0}.floor()"),
+            ("floori",   "{0}.floor() as i64"),
+            ("roundf",   "{0}.round()"),
+            ("roundi",   "{0}.round() as i64"),
+            ("clampf",   "{0}.clamp({1}, {2})"),
+            ("clampi",   "{0}.clamp({1}, {2})"),
+            ("minf",     "{0}.min({1})"),
+            ("mini",     "{0}.min({1})"),
+            ("maxf",     "{0}.max({1})"),
+            ("maxi",     "{0}.max({1})"),
+            ("signf",    "{0}.signum()"),
+            ("signi",    "{0}.signum()"),
+            ("snappedf", "({0} / {1}).round() * {1}"),
+            ("snappedi", "(({0} / {1} as f64).round() as i64) * {1}"),
+            ("lerpf",    "{0} + ({1} - {0}) * {2}"),
+            // Phase 18: hyperbolic trig
+            ("sinh",     "{0}.sinh()"),
+            ("cosh",     "{0}.cosh()"),
+            ("tanh",     "{0}.tanh()"),
+            // Phase 18: angular / geometric math
+            ("angle_difference",              "godot::global::angle_difference({0}, {1})"),
+            ("is_finite",                     "{0}.is_finite()"),
+            ("bezier_derivative",             "godot::global::bezier_derivative({0}, {1}, {2}, {3}, {4})"),
+            ("cubic_interpolate_angle",       "godot::global::cubic_interpolate_angle({0}, {1}, {2}, {3}, {4})"),
+            ("cubic_interpolate_in_time",     "godot::global::cubic_interpolate_in_time({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})"),
+            ("cubic_interpolate_angle_in_time", "godot::global::cubic_interpolate_angle_in_time({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})"),
+            ("rotate_toward",                 "godot::global::rotate_toward({0}, {1}, {2})"),
+            // Phase 18: instance / reflection utilities
+            ("is_instance_of",        "/* TODO: is_instance_of() - use 'is' pattern matching or .is_class() instead */"),
+            ("is_instance_id_valid",  "InstanceId::try_from_i64({0}).is_some()"),
+            ("Color8",                "Color::from_rgba8({0} as u8, {1} as u8, {2} as u8, {3} as u8)"),
+            ("error_string",          "godot::global::error_string({0})"),
+            // Phase 18: misc print / random utilities
+            ("printraw",              "print!(\"{{}}\", {0})"),
+            ("print_stack",           "/* TODO: print_stack() - not supported in gdext */"),
+            ("randomize",             "/* TODO: randomize() - not directly supported; use rand::thread_rng() with a seed instead */"),
+            ("bytes_to_var_with_objects", "godot::global::bytes_to_var_with_objects({0})"),
         ], name)
     }
 
