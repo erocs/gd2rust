@@ -44,6 +44,7 @@ impl TypeMap for RustGdextTypeMap {
             InferredType::Vector3     => "Vector3".into(),
             InferredType::Vector3i    => "Vector3i".into(),
             InferredType::Vector4     => "Vector4".into(),
+            InferredType::Vector4i    => "Vector4i".into(),
             InferredType::Color       => "Color".into(),
             InferredType::Rect2       => "Rect2".into(),
             InferredType::Rect2i      => "Rect2i".into(),
@@ -457,13 +458,58 @@ fn map_scene_tree_method(method: &str, _: &[InferredType]) -> Option<MappedCall>
 /// Map Color value method calls.
 fn map_color_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
     table_lookup(&[
-        ("clamp",     "{self}.clamp({0}, {1})"),
-        ("darkened",  "{self}.darkened({0})"),
-        ("inverted",  "{self}.inverted()"),
-        ("lerp",      "{self}.lerp({0}, {1})"),
-        ("lightened", "{self}.lightened({0})"),
-        ("to_html",   "{self}.to_html({0})"),
-        ("to_rgba32", "{self}.to_rgba32()"),
+        // Phase 14
+        ("clamp",          "{self}.clamp({0}, {1})"),
+        ("darkened",       "{self}.darkened({0})"),
+        ("inverted",       "{self}.inverted()"),
+        ("lerp",           "{self}.lerp({0}, {1})"),
+        ("lightened",      "{self}.lightened({0})"),
+        ("to_html",        "{self}.to_html({0})"),
+        ("to_rgba32",      "{self}.to_rgba32()"),
+        // Phase 16: extended Color methods
+        ("blend",          "{self}.blend({0})"),
+        ("contrasted",     "{self}.contrasted()"),
+        ("get_h",          "{self}.h"),
+        ("get_s",          "{self}.s"),
+        ("get_v",          "{self}.v"),
+        ("to_linear",      "{self}.to_linear()"),
+        ("srgb_to_linear", "{self}.srgb_to_linear()"),
+        ("linear_to_srgb", "{self}.linear_to_srgb()"),
+        ("to_hsv",         "({self}.h, {self}.s, {self}.v)"),
+        ("is_equal_approx","{self}.is_equal_approx({0})"),
+        ("to_abgr32",      "{self}.to_abgr32()"),
+        ("to_rgba64",      "{self}.to_rgba64()"),
+    ], method)
+}
+
+/// Map Transform3D value method calls.
+fn map_transform3d_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("affine_inverse",   "{self}.affine_inverse()"),
+        ("get_basis",        "{self}.basis"),
+        ("get_origin",       "{self}.origin"),
+        ("interpolate_with", "{self}.interpolate_with({0}, {1})"),
+        ("inverse",          "{self}.inverse()"),
+        ("looking_at",       "{self}.looking_at({0}, {1})"),
+        ("orthonormalized",  "{self}.orthonormalized()"),
+        ("rotated",          "{self}.rotated({0}, {1})"),
+        ("scaled",           "{self}.scaled({0})"),
+        ("translated",       "{self}.translated({0})"),
+        ("xform",            "{self}.xform({0})"),
+        ("xform_inv",        "{self}.xform_inv({0})"),
+    ], method)
+}
+
+/// Map Vector4i value method calls.
+fn map_vector4i_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    table_lookup(&[
+        ("abs",            "{self}.abs()"),
+        ("clamp",          "{self}.clamp({0}, {1})"),
+        ("length_squared", "{self}.length_squared()"),
+        ("max_axis_index", "{self}.max_axis_index()"),
+        ("min_axis_index", "{self}.min_axis_index()"),
+        ("sign",           "{self}.sign()"),
+        ("snapped",        "{self}.snapped({0})"),
     ], method)
 }
 
@@ -514,6 +560,19 @@ fn map_vector_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
 
 /// Map Array method calls.
 fn map_array_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+    // Phase 16: functional methods need block expressions — not suitable for table_lookup
+    match method {
+        "map" => return Some(MappedCall::new(
+            "{ let _c = {0}; Array::from_iter({self}.iter_shared().map(|_x| _c.call(&[_x.to_variant()]))) }"
+        )),
+        "filter" => return Some(MappedCall::new(
+            "{ let _c = {0}; Array::from_iter({self}.iter_shared().filter(|_x| _c.call(&[_x.to_variant()]).to::<bool>().unwrap_or(false))) }"
+        )),
+        "reduce" => return Some(MappedCall::new(
+            "{self}.iter_shared().fold({1}, |_acc, _x| {0}.call(&[_acc.to_variant(), _x.to_variant()]))"
+        )),
+        _ => {}
+    }
     table_lookup(&[
         ("all",        "{self}.all({0})"),
         ("any",        "{self}.any({0})"),
@@ -540,7 +599,10 @@ fn map_array_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
         ("reverse",    "{self}.reverse()"),
         ("shuffle",    "{self}.shuffle()"),
         ("size",       "{self}.len()"),
-        ("sort",       "{self}.sort()"),
+        ("sort",          "{self}.sort()"),
+        // Phase 16: functional / search extensions
+        ("binary_search", "{self}.binary_search({0})"),
+        ("find_last",     "{self}.rfind({0}, None)"),
     ], method)
 }
 
@@ -804,10 +866,10 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // Vector2/3/4 methods (and integer variants Vector2i/Vector3i)
+        // Vector2/3/4 methods (and integer variants Vector2i/Vector3i/Vector4i)
         if matches!(receiver_type,
             InferredType::Vector2  | InferredType::Vector3  | InferredType::Vector4 |
-            InferredType::Vector2i | InferredType::Vector3i
+            InferredType::Vector2i | InferredType::Vector3i | InferredType::Vector4i
         ) {
             if let Some(mc) = map_vector_method(method, arg_types) {
                 return Some(mc);
@@ -817,6 +879,20 @@ impl ApiMap for RustGdextApiMap {
         // Phase 12: Callable value methods
         if matches!(receiver_type, InferredType::Callable) {
             if let Some(mc) = map_callable_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Phase 16: Transform3D value methods
+        if matches!(receiver_type, InferredType::Transform3D) {
+            if let Some(mc) = map_transform3d_method(method, arg_types) {
+                return Some(mc);
+            }
+        }
+
+        // Phase 16: Vector4i value methods
+        if matches!(receiver_type, InferredType::Vector4i) {
+            if let Some(mc) = map_vector4i_method(method, arg_types) {
                 return Some(mc);
             }
         }

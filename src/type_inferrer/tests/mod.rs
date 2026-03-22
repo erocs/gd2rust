@@ -103,3 +103,7 @@ mod builtin_free_extended_tests;
 
 // ── Phase 15 tests ────────────────────────────────────────────────────────────
 mod builtin_geometry_constructors;
+
+// ── Phase 16 tests ────────────────────────────────────────────────────────────
+mod property_accessor_types;
+mod vector4i_type;

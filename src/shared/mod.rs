@@ -201,6 +201,7 @@ pub enum InferredType {
     Vector3,
     Vector3i,
     Vector4,
+    Vector4i,
     Color,
     Rect2,
     Rect2i,
@@ -266,6 +267,7 @@ impl InferredType {
             | InferredType::Vector3
             | InferredType::Vector3i
             | InferredType::Vector4
+            | InferredType::Vector4i
             | InferredType::Color
             | InferredType::Rect2
             | InferredType::Rect2i

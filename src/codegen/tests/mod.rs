@@ -105,3 +105,6 @@ mod generate_phase13_apis;
 
 // ── Phase 15 tests ────────────────────────────────────────────────────────────
 mod generate_geometry_apis;
+
+// ── Phase 16 tests ────────────────────────────────────────────────────────────
+mod generate_property_accessors;

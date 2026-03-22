@@ -33,3 +33,6 @@ mod test_utils_contract;
 
 // ── Phase 11 tests ────────────────────────────────────────────────────────────
 mod cross_file_scan_tests;
+
+// ── Phase 16 tests ────────────────────────────────────────────────────────────
+mod supplemental_api;

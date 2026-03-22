@@ -448,6 +448,20 @@ impl<'a> Generator<'a> {
             }
         }
 
+        // Emit #[var(get = ..., set = ...)] attribute when property accessor blocks are present
+        let has_getter = field.getter.is_some();
+        let has_setter = field.setter.is_some();
+        if has_getter || has_setter {
+            let fn_name = &field.name.value;
+            let attr = match (has_getter, has_setter) {
+                (true, true)  => format!("    #[var(get = get_{fn_name}, set = set_{fn_name})]\n"),
+                (true, false) => format!("    #[var(get = get_{fn_name})]\n"),
+                (false, true) => format!("    #[var(set = set_{fn_name})]\n"),
+                (false, false) => unreachable!(),
+            };
+            out.push_str(&attr);
+        }
+
         out.push_str(&format!("    pub {}: {},\n", field.name.value, rust_type));
 
         // Scan default value for unsupported constructs (e.g. lambda)

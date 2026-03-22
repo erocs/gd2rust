@@ -122,3 +122,9 @@ mod method_aabb;
 mod free_math_phase15;
 mod method_ui_widgets;
 mod method_camera;
+
+// ── Phase 16 tests ────────────────────────────────────────────────────────────
+mod method_transform3d;
+mod method_vector4i;
+mod array_functional;
+mod color_extended;

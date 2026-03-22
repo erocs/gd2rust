@@ -175,6 +175,27 @@ impl ClassRegistry {
             }]),
         };
 
+        // ── Load supplemental extension_apis ─────────────────────────────────
+        for ext_path in &config.extension_apis {
+            let ext_str = match std::fs::read_to_string(ext_path) {
+                Ok(s) => s,
+                Err(e) => return Err(vec![RegistryError::DbLoadFailed {
+                    path: ext_path.clone(),
+                    reason: e.to_string(),
+                }]),
+            };
+            let (ext_classes, _) = match parse_api_json(&ext_str) {
+                Ok(r) => r,
+                Err(e) => return Err(vec![RegistryError::DbLoadFailed {
+                    path: ext_path.clone(),
+                    reason: e,
+                }]),
+            };
+            for (name, entry) in ext_classes {
+                classes.entry(name).or_insert(entry);
+            }
+        }
+
         // ── Scan source files (two-pass) ─────────────────────────────────────
         // First pass: register class names and extends so the base-validation
         // step can see all user classes.  Second pass (below) fills in methods

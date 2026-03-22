@@ -986,6 +986,7 @@ fn builtin_type(name: &str) -> Option<InferredType> {
         "Vector3"           => InferredType::Vector3,
         "Vector3i"          => InferredType::Vector3i,
         "Vector4"           => InferredType::Vector4,
+        "Vector4i"          => InferredType::Vector4i,
         "Color"             => InferredType::Color,
         "Rect2"             => InferredType::Rect2,
         "Rect2i"            => InferredType::Rect2i,
