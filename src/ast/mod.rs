@@ -332,6 +332,7 @@ pub enum ExprKind {
     FloatLit(f64),
     StringLit(String),
     StringNameLit(String),
+    NodePathLit(String),
     BoolLit(bool),
     Null,
 

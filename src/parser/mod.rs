@@ -156,6 +156,10 @@ impl<'a> Parser<'a> {
                     if let Some(name) = self.parse_ident() { extends = Some(name); }
                     self.consume_newline();
                 }
+                Token::Dedent => {
+                    // Stray Dedent at top level (mismatched indentation from parsing errors) — skip it.
+                    self.advance();
+                }
                 Token::Annotation(_) => {
                     if let Some(ann) = self.parse_annotation() {
                         if ann == Annotation::Tool {
@@ -470,6 +474,7 @@ impl<'a> Parser<'a> {
             loop {
                 self.skip_newlines();
                 if matches!(self.peek(), Token::Dedent | Token::Eof) { break; }
+                let pos_before = self.pos;
                 match self.parse_stmt() {
                     Some(s) => stmts.push(s),
                     None => {
@@ -477,6 +482,8 @@ impl<'a> Parser<'a> {
                         else if !matches!(self.peek(), Token::Dedent | Token::Eof) { self.skip_to_newline(); }
                     }
                 }
+                // Guard: if parse_stmt consumed nothing, force progress to prevent infinite loops.
+                if self.pos == pos_before { self.skip_to_newline(); }
             }
             self.eat(&Token::Dedent);
             stmts
@@ -489,10 +496,12 @@ impl<'a> Parser<'a> {
                 if matches!(self.peek(), Token::Eof | Token::Func | Token::Static
                     | Token::Signal | Token::Enum | Token::Class | Token::Const
                     | Token::Dedent) { break; }
+                let pos_before = self.pos;
                 match self.parse_stmt() {
                     Some(s) => stmts.push(s),
                     None => { self.skip_to_newline(); }
                 }
+                if self.pos == pos_before { self.skip_to_newline(); }
             }
             if stmts.is_empty() {
                 self.errors.push(ParseError {
@@ -662,6 +671,7 @@ impl<'a> Parser<'a> {
             loop {
                 self.skip_newlines();
                 if matches!(self.peek(), Token::Dedent | Token::Eof) { break; }
+                let pos_before = self.pos;
                 match self.parse_stmt() {
                     Some(s) => stmts.push(s),
                     None => {
@@ -671,6 +681,8 @@ impl<'a> Parser<'a> {
                         }
                     }
                 }
+                // Guard: if parse_stmt consumed nothing, force progress to prevent infinite loops.
+                if self.pos == pos_before { self.skip_to_newline(); }
             }
             self.eat(&Token::Dedent);
             stmts
@@ -1266,6 +1278,12 @@ impl<'a> Parser<'a> {
                 self.advance(); // consume &
                 let s = if let Token::StringLit(s) = self.peek().clone() { self.advance(); s } else { String::new() };
                 Expr { span, inferred_type: None, kind: ExprKind::StringNameLit(s) }
+            }
+            Token::Caret if matches!(self.peek_at(1), Token::StringLit(_)) => {
+                self.advance(); // consume ^
+                let s = if let Token::StringLit(s) = self.peek().clone() { self.advance(); s } else { String::new() };
+                // NodePath literal — represent as a string literal (Rust: NodePath::from("..."))
+                Expr { span, inferred_type: None, kind: ExprKind::NodePathLit(s) }
             }
             Token::Null => { self.advance(); Expr { span, inferred_type: None, kind: ExprKind::Null } }
             Token::SelfKw => { self.advance(); Expr { span, inferred_type: None, kind: ExprKind::SelfExpr } }

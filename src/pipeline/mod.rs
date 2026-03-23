@@ -47,17 +47,28 @@ pub struct PipelineResult {
 pub struct Pipeline {
     type_map: Box<dyn TypeMap>,
     api_map: Box<dyn ApiMap>,
+    verbose: bool,
 }
 
 impl Pipeline {
     pub fn new(type_map: Box<dyn TypeMap>, api_map: Box<dyn ApiMap>) -> Self {
-        Pipeline { type_map, api_map }
+        Pipeline { type_map, api_map, verbose: false }
+    }
+
+    /// Enable verbose stage-by-stage logging to stderr.
+    pub fn with_verbose(mut self, verbose: bool) -> Self {
+        self.verbose = verbose;
+        self
     }
 
     pub fn run(&self, config: PipelineConfig) -> Result<PipelineResult, Vec<Diagnostic>> {
+        let verbose = self.verbose;
+
         // Stage 1: Build registry — gate on registry errors.
+        if verbose { eprintln!("[gd2rust] building class registry..."); }
         let registry = ClassRegistry::build(config.registry_config.clone())
             .map_err(|errs| errs.into_iter().map(|e| e.into_diagnostic()).collect::<Vec<_>>())?;
+        if verbose { eprintln!("[gd2rust] registry built ({} classes)", registry.class_count()); }
 
         let godot_version = registry.godot_version().to_string();
 
@@ -111,19 +122,25 @@ impl Pipeline {
             };
 
             // Lex.
+            if verbose { eprintln!("[gd2rust] lexing: {}", path.display()); }
             let (tokens, lex_errors) = crate::lexer::lex(&src, path.clone());
+            if verbose { eprintln!("[gd2rust]   {} tokens, {} lex errors", tokens.len(), lex_errors.len()); }
             for e in lex_errors {
                 all_errors.push(e.into_diagnostic());
             }
 
             // Parse.
+            if verbose { eprintln!("[gd2rust] parsing: {}", path.display()); }
             let (ast_file, parse_errors) = crate::parser::parse(&tokens);
+            if verbose { eprintln!("[gd2rust]   {} top-level items, {} parse errors", ast_file.items.len(), parse_errors.len()); }
             for e in parse_errors {
                 all_errors.push(e.into_diagnostic());
             }
 
             // Type-infer.
+            if verbose { eprintln!("[gd2rust] type-inferring: {}", path.display()); }
             let infer_result = crate::type_inferrer::infer(ast_file, &registry);
+            if verbose { eprintln!("[gd2rust]   {} diagnostics", infer_result.diagnostics.len()); }
             for d in infer_result.diagnostics {
                 if d.is_error() {
                     all_errors.push(d);
@@ -133,6 +150,7 @@ impl Pipeline {
             }
 
             // Codegen.
+            if verbose { eprintln!("[gd2rust] codegen: {}", path.display()); }
             let (mut gen_src, codegen_errors) = crate::codegen::generate(
                 &infer_result.file,
                 &infer_result.type_env,

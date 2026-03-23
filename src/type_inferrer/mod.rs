@@ -624,6 +624,7 @@ impl<'a> Inferrer<'a> {
             ExprKind::FloatLit(v)  => (ExprKind::FloatLit(v),  InferredType::Float),
             ExprKind::StringLit(v) => (ExprKind::StringLit(v), InferredType::GdString),
             ExprKind::StringNameLit(v) => (ExprKind::StringNameLit(v), InferredType::StringName),
+            ExprKind::NodePathLit(v) => (ExprKind::NodePathLit(v), InferredType::NodePath),
             ExprKind::BoolLit(v)   => (ExprKind::BoolLit(v),   InferredType::Bool),
             ExprKind::Null         => (ExprKind::Null,          InferredType::Variant),
 

@@ -66,7 +66,7 @@ fn main() {
         emitter_config,
     };
 
-    let pipeline = rust_gdext_pipeline();
+    let pipeline = rust_gdext_pipeline().with_verbose(args.verbose);
     match pipeline.run(config) {
         Ok(result) => {
             if args.verbose {

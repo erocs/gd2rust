@@ -258,6 +258,8 @@ impl ClassRegistry {
         ClassRegistry { classes, version }
     }
 
+    pub fn class_count(&self) -> usize { self.classes.len() }
+
     pub fn get(&self, name: &str) -> Option<&ClassEntry> {
         self.classes.get(name)
     }

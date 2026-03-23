@@ -892,6 +892,7 @@ impl<'a> Generator<'a> {
                 }
             }
             ExprKind::StringNameLit(s) => format!("StringName::from(\"{s}\")"),
+            ExprKind::NodePathLit(s) => format!("NodePath::from(\"{s}\")"),
             ExprKind::BoolLit(b) => b.to_string(),
             ExprKind::Null => "None".to_string(),
             ExprKind::Name(n) => n.clone(),
