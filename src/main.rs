@@ -79,7 +79,13 @@ fn main() {
         }
         Err(diagnostics) => {
             for d in &diagnostics {
-                eprintln!("error: {}", d.message);
+                let file = d.span.file.display();
+                let line = d.span.line;
+                if line > 0 {
+                    eprintln!("error: {}:{}: {}", file, line, d.message);
+                } else {
+                    eprintln!("error: {}", d.message);
+                }
             }
             std::process::exit(1);
         }

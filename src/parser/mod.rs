@@ -468,7 +468,7 @@ impl<'a> Parser<'a> {
     /// declaration keyword — this supports compact test strings written with Rust line
     /// continuations that strip GDScript indentation.
     fn parse_func_body(&mut self) -> Vec<Stmt> {
-        if matches!(self.peek(), Token::Newline | Token::Nl) { self.advance(); }
+        self.skip_newlines(); // consume Newline + any Nl tokens from comment-only lines
         if self.eat(&Token::Indent) {
             let mut stmts = Vec::new();
             loop {
@@ -550,8 +550,14 @@ impl<'a> Parser<'a> {
         self.advance(); // consume 'enum'
         let name = self.parse_ident().unwrap_or_else(|| Spanned::dummy(String::new()));
         self.eat(&Token::LBrace);
+        // Multi-line enum: { \n Indent VAR, \n VAR, \n Dedent }
+        self.skip_newlines();
+        let multiline = self.eat(&Token::Indent);
         let mut variants = Vec::new();
-        while !matches!(self.peek(), Token::RBrace | Token::Eof) {
+        loop {
+            // Skip blank/comment lines between variants
+            self.skip_newlines();
+            if matches!(self.peek(), Token::RBrace | Token::Dedent | Token::Eof) { break; }
             let vspan = self.current_span();
             if let Some(vname) = self.parse_ident() {
                 let explicit_value = if self.eat(&Token::Eq) {
@@ -567,8 +573,9 @@ impl<'a> Parser<'a> {
                 variants.push(EnumVariant { span: vspan, name: vname, explicit_value });
             }
             if !self.eat(&Token::Comma) { break; }
-            if matches!(self.peek(), Token::RBrace) { break; }
+            if matches!(self.peek(), Token::RBrace | Token::Dedent) { break; }
         }
+        if multiline { self.eat(&Token::Dedent); }
         self.eat(&Token::RBrace);
         self.consume_newline();
         GdEnum { span, name, variants }
@@ -577,6 +584,12 @@ impl<'a> Parser<'a> {
     fn parse_const(&mut self, span: Span) -> Const {
         self.advance(); // consume 'const'
         let name = self.parse_ident().unwrap_or_else(|| Spanned::dummy(String::new()));
+        // Walrus-style inferred assignment: const X := expr
+        if self.eat(&Token::ColonEq) {
+            let value = self.parse_expr();
+            self.consume_newline();
+            return Const { span, name, type_hint: None, value, inferred_type: None };
+        }
         let type_hint = if self.eat(&Token::Colon) { Some(self.parse_type_expr()) } else { None };
         self.eat(&Token::Eq);
         let value = self.parse_expr();
@@ -665,7 +678,7 @@ impl<'a> Parser<'a> {
     // ── Block ─────────────────────────────────────────────────────────────────
 
     fn parse_block(&mut self) -> Vec<Stmt> {
-        if matches!(self.peek(), Token::Newline | Token::Nl) { self.advance(); }
+        self.skip_newlines(); // consume Newline + any Nl tokens from comment-only lines
         if self.eat(&Token::Indent) {
             let mut stmts = Vec::new();
             loop {
