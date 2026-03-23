@@ -1026,6 +1026,7 @@ impl<'a> Parser<'a> {
         let mut lhs = self.parse_and_expr();
         while matches!(self.peek(), Token::Or) {
             let span = lhs.span.clone(); self.advance();
+           
             let rhs = self.parse_and_expr();
             lhs = Expr { span, inferred_type: None, kind: ExprKind::BinOp(Box::new(lhs), BinOp::Or, Box::new(rhs)) };
         }
@@ -1036,6 +1037,7 @@ impl<'a> Parser<'a> {
         let mut lhs = self.parse_not_expr();
         while matches!(self.peek(), Token::And) {
             let span = lhs.span.clone(); self.advance();
+           
             let rhs = self.parse_not_expr();
             lhs = Expr { span, inferred_type: None, kind: ExprKind::BinOp(Box::new(lhs), BinOp::And, Box::new(rhs)) };
         }

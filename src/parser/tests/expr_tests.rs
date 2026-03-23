@@ -242,6 +242,20 @@ fn test_expr_binop_or() {
 }
 
 #[test]
+fn test_expr_or_backslash_continuation() {
+    // `a or \<newline> b` — backslash continuation should be transparent in or-expressions
+    let e = first_expr("func f(a: bool, b: bool) -> bool:\n    return a or \\\n        b\n");
+    assert!(matches!(e.kind, ExprKind::BinOp(_, BinOp::Or, _)));
+}
+
+#[test]
+fn test_expr_and_backslash_continuation() {
+    // `a and \<newline> b` — backslash continuation should be transparent in and-expressions
+    let e = first_expr("func f(a: bool, b: bool) -> bool:\n    return a and \\\n        b\n");
+    assert!(matches!(e.kind, ExprKind::BinOp(_, BinOp::And, _)));
+}
+
+#[test]
 fn test_expr_binop_bitand() {
     let e = first_expr("func f(a: int, b: int) -> int:\n    return a & b\n");
     assert!(matches!(e.kind, ExprKind::BinOp(_, BinOp::BitAnd, _)));

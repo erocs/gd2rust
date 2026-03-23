@@ -152,6 +152,10 @@ struct Lexer {
     errors: Vec<LexError>,
     indent_stack: Vec<usize>,
     any_newline_seen: bool,
+    /// Bracket nesting depth for (, [, {. When > 0, newlines are suppressed
+    /// (treated as whitespace) so multi-line expressions inside brackets don't
+    /// emit spurious Newline/Indent/Dedent tokens.
+    bracket_depth: i32,
 }
 
 impl Lexer {
@@ -166,6 +170,7 @@ impl Lexer {
             errors: Vec::new(),
             indent_stack: vec![0],
             any_newline_seen: false,
+            bracket_depth: 0,
         }
     }
 
@@ -283,6 +288,10 @@ impl Lexer {
                     self.pos += 1;
                     self.line += 1;
                     self.col = 1;
+                    if self.bracket_depth > 0 {
+                        // Inside brackets: treat newline as whitespace — no token, no indent handling.
+                        continue;
+                    }
                     let span = self.span(line, col, 1);
                     self.tokens.push(Spanned::new(Token::Newline, span));
                     self.any_newline_seen = true;
@@ -296,15 +305,12 @@ impl Lexer {
                     }
                 }
                 '\\' if self.peek_at(1) == Some('\n') => {
-                    // Line continuation
-                    let line = self.line;
-                    let col = self.col;
-                    self.pos += 2; // consume '\\' and '\n'
+                    // Line continuation — consume '\' and '\n', skip leading whitespace
+                    // on the next line, and emit nothing. The continued line is treated
+                    // as if it were part of the same logical line.
+                    self.pos += 2;
                     self.line += 1;
                     self.col = 1;
-                    let span = self.span(line, col, 2);
-                    self.tokens.push(Spanned::new(Token::Nl, span));
-                    // Skip leading whitespace on the continuation line (no indent handling)
                     while self.pos < self.chars.len()
                         && (self.chars[self.pos] == ' ' || self.chars[self.pos] == '\t')
                     {
@@ -452,12 +458,12 @@ impl Lexer {
                     self.col += 1;
                 }
             }
-            '(' => { self.push(Token::LParen, start_line, start_col, 1); self.pos += 1; self.col += 1; }
-            ')' => { self.push(Token::RParen, start_line, start_col, 1); self.pos += 1; self.col += 1; }
-            '[' => { self.push(Token::LBracket, start_line, start_col, 1); self.pos += 1; self.col += 1; }
-            ']' => { self.push(Token::RBracket, start_line, start_col, 1); self.pos += 1; self.col += 1; }
-            '{' => { self.push(Token::LBrace, start_line, start_col, 1); self.pos += 1; self.col += 1; }
-            '}' => { self.push(Token::RBrace, start_line, start_col, 1); self.pos += 1; self.col += 1; }
+            '(' => { self.bracket_depth += 1; self.push(Token::LParen, start_line, start_col, 1); self.pos += 1; self.col += 1; }
+            ')' => { self.bracket_depth -= 1; self.push(Token::RParen, start_line, start_col, 1); self.pos += 1; self.col += 1; }
+            '[' => { self.bracket_depth += 1; self.push(Token::LBracket, start_line, start_col, 1); self.pos += 1; self.col += 1; }
+            ']' => { self.bracket_depth -= 1; self.push(Token::RBracket, start_line, start_col, 1); self.pos += 1; self.col += 1; }
+            '{' => { self.bracket_depth += 1; self.push(Token::LBrace, start_line, start_col, 1); self.pos += 1; self.col += 1; }
+            '}' => { self.bracket_depth -= 1; self.push(Token::RBrace, start_line, start_col, 1); self.pos += 1; self.col += 1; }
             ',' => { self.push(Token::Comma, start_line, start_col, 1); self.pos += 1; self.col += 1; }
             '$' => { self.push(Token::Dollar, start_line, start_col, 1); self.pos += 1; self.col += 1; }
             _ => {

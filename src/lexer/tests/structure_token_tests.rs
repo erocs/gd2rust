@@ -56,18 +56,20 @@ fn test_lex_blank_line_nl_is_not_statement_boundary() {
     assert_ne!(Token::Nl, Token::Newline);
 }
 
-// ── Line continuation → Nl ────────────────────────────────────────────────
+// ── Line continuation ─────────────────────────────────────────────────────
 
 #[test]
-fn test_lex_line_continuation_produces_nl() {
-    // Backslash + newline is a continuation, not a statement boundary
+fn test_lex_line_continuation_is_transparent() {
+    // Backslash + newline is consumed silently — no Nl or Newline emitted
+    // where the backslash was; the continued line joins the logical line.
     let toks = tokens("var x = 1 + \\\n    2\n");
     assert!(
-        toks.contains(&Token::Nl),
-        "expected Nl for line continuation; tokens: {toks:?}"
+        !toks.contains(&Token::Nl),
+        "continuation must not produce Nl; tokens: {toks:?}"
     );
-    // Must not be a Newline (statement boundary) where the backslash was
-    // The final \n after 2 is the only Newline
+    // The only Newline is the statement-ending one after `2`
+    let newline_count = toks.iter().filter(|t| **t == Token::Newline).count();
+    assert_eq!(newline_count, 1, "expected exactly one Newline; tokens: {toks:?}");
 }
 
 #[test]
