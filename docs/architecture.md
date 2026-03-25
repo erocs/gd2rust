@@ -11,8 +11,8 @@
 ║   └──────────────┬──────────────┘                                ║
 ║                  │ ClassRegistry                                  ║
 ║   ┌──────────────▼──────────────────────────────┐               ║
-║   │             Per-file pipeline               │               ║
-║   │   Lexer → Parser → AST → Type Inferrer      │               ║
+║   │             Per-file pipeline                              │               ║
+║   │   Lexer → Parser → AST → Type Inferrer (+ SceneMap opt.)  │               ║
 ║   └──────────────┬──────────────────────────────┘               ║
 ╚══════════════════╪═══════════════════════════════════════════════╝
                    │ Typed AST  (is_virtual resolved, TypeEnv)
@@ -204,7 +204,7 @@ Type Inferrer.
 
 ## 4. Type Inferrer (`type_inferrer/`)
 
-**Input:** `ast::File` (with empty `InferredType` slots) + `ClassRegistry`
+**Input:** `ast::File` (with empty `InferredType` slots) + `ClassRegistry` + optional `SceneMap`
 **Output:** `ast::File` (with filled `InferredType` slots) + `TypeEnv`
 
 The type inferrer performs a two-pass analysis within a single file:
@@ -224,6 +224,9 @@ The type inferrer performs a two-pass analysis within a single file:
 - **Annotate each `Func` node** with `is_virtual` and `virtual_trait` by querying the
   ClassRegistry inheritance chain — this is frontend knowledge (derived purely from
   GDScript structure) and must not be re-derived in the backend
+- Resolve `$Path`, `%Name`, and explicit `get_node(^"path")` calls to their exact
+  Godot class using the optional `SceneMap`; falls back to last-segment heuristic
+  (e.g. `$DirectionalLight3D` → `Class("DirectionalLight3D")`) then `Class("Node")`
 - Fall back to `Variant` with a warning when a type cannot be resolved
 - Detect cycles in type dependencies (e.g., mutually recursive inference)
 

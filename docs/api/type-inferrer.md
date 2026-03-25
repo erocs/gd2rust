@@ -75,6 +75,7 @@ pub struct InferResult {
 
 ```rust
 /// Annotate a parsed AST with inferred types.
+/// Convenience wrapper — equivalent to infer_with_scene_map(file, registry, None).
 ///
 /// `file`     — output of `parse()`; all inferred_* fields are None on input
 /// `registry` — ClassRegistry built by the pre-pass; read-only
@@ -83,6 +84,19 @@ pub struct InferResult {
 /// entries the generated code may not compile, but the file is still returned
 /// to allow the pipeline to report all errors at once.
 pub fn infer(file: ast::File, registry: &ClassRegistry) -> InferResult;
+
+/// Full entry point when scene data is available.
+///
+/// `scene_map` — optional SceneMap built from the .tscn file that owns this
+///               script; used to resolve $Path, %Name, and get_node(^"path")
+///               expressions to their exact Godot class name.
+///               Pass None when no .tscn is present; the inferrer falls back
+///               to the last-segment heuristic and then Class("Node").
+pub fn infer_with_scene_map(
+    file: ast::File,
+    registry: &ClassRegistry,
+    scene_map: Option<&SceneMap>,
+) -> InferResult;
 ```
 
 ### Contract
@@ -135,7 +149,8 @@ pub fn infer(file: ast::File, registry: &ClassRegistry) -> InferResult;
 | Bitwise: `BitAnd BitOr BitXor Shl Shr` | `Int` op `Int` | `Int` |
 | `Is IsNot` | any operands | `Bool` |
 | `In NotIn` | any operands | `Bool` |
-| `As` | any operands | `Variant` (cast result not statically known) |
+| `As` | `expr as TypeName` where TypeName starts uppercase | `Class("TypeName")` — user-stated intent preserved |
+| `As` | `expr as primitive` (e.g. `as int`, `as float`) | that primitive type |
 
 #### `UnaryOp`
 
@@ -214,10 +229,21 @@ pub fn infer(file: ast::File, registry: &ClassRegistry) -> InferResult;
 
 ### Node Shorthands
 
+Node path expressions resolve their type using the following priority order:
+
+1. **Scene map lookup** — `SceneMap::get_class(path)` (exact, requires `.tscn` data)
+2. **Last-segment heuristic** — if the last path segment is a known Godot class name
+   (e.g. `$DirectionalLight3D` → `Class("DirectionalLight3D")`)
+3. **Fallback** — `Class("Node")`
+
 | `ExprKind` | Inferred type |
 |---|---|
-| `GetNode(_)` (`$Path`) | `Class("Node")` — scene-tree type not statically known |
-| `UniqueNode(_)` (`%Name`) | `Class("Node")` — scene-tree type not statically known |
+| `GetNode(path)` (`$path`) | `Class(T)` via scene map → last-segment registry lookup → `Class("Node")` |
+| `UniqueNode(name)` (`%name`) | Same three-step resolution as `GetNode` |
+| `Call { callee: Name("get_node"), args: [NodePathLit(p)] }` | Scene map lookup on `p`; if found → `Class(T)`; otherwise falls through to `resolve_method` return type |
+
+> **Without a SceneMap:** `GetNode` and `UniqueNode` return `Class("Node")` unless the
+> path's last segment is a known Godot class name.
 
 ---
 

@@ -85,7 +85,11 @@ impl Pipeline {
     ///   1. ClassRegistry::build()           — pre-pass over all registry source files
     ///   2. Derive transpile set             — config.transpile_files, or all source_files
     ///                                         if transpile_files is empty
-    ///   3. lex() + parse() + infer()        — for each file in the transpile set
+    ///   3. lex() + parse()                  — for each file in the transpile set
+    ///   3a. SceneMap::from_tscn()           — load <stem>.tscn alongside <stem>.gd
+    ///                                         if present; silently skipped otherwise
+    ///   3b. infer_with_scene_map()          — annotate AST; scene map improves
+    ///                                         $Path / get_node(^"…") type resolution
     ///   4. generate(..., transpile_names)   — for each file; passes the set of
     ///                                         transpiled class names so crate_deps
     ///                                         is populated correctly
@@ -111,7 +115,8 @@ impl Pipeline {
 | `ClassRegistry::build()` | Returns `Err` immediately | No — unresolvable base classes make inference meaningless |
 | `lex()` per file | Adds errors to bag | Yes — best-effort token stream passed to parser |
 | `parse()` per file | Adds errors to bag | Yes — partial AST passed to inferrer |
-| `infer()` per file | Adds errors to bag | Yes — Variant fallbacks keep output valid |
+| Scene map loading | No error produced | Yes — missing `.tscn` is silently skipped |
+| `infer_with_scene_map()` per file | Adds errors to bag | Yes — Variant fallbacks keep output valid |
 | `generate()` per file | Adds errors to bag | Yes — `UnsupportedConstruct` emits TODO comments |
 | After all files processed | Checks bag for errors | No if errors — does not call `emit()` |
 | `emit()` | Returns `Err` | No |

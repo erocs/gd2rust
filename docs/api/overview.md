@@ -16,11 +16,13 @@ the doc and the tests together.
 | `lexer.md` | `lexer` | `Token`, `Spanned<T>`, `lex()`, `LexError` |
 | `parser.md` | `parser` | `parse()`, `ParseError` |
 | `ast.md` | `ast` | All AST node types |
-| `type-inferrer.md` | `type_inferrer` | `infer()`, `TypeError` |
+| `type-inferrer.md` | `type_inferrer` | `infer()`, `infer_with_scene_map()`, `TypeError` |
+| `scene-map.md` | `scene_map` | `SceneMap`, `SceneMap::from_tscn()` |
 | `type-map.md` | `type_map` | `TypeMap` trait |
 | `api-map.md` | `api_map` | `ApiMap` trait, `MappedCall` |
 | `codegen.md` | `codegen` | `generate()`, `GeneratedSource` |
 | `emitter.md` | `emitter` | `emit()`, `EmitterConfig`, `EmitOutput`, `EmitError` |
+| `scene-updater.md` | `scene_updater` | `update_scene()`, `UpdatedScene`, `ScriptClassMap` |
 | `pipeline.md` | `pipeline` | `Pipeline`, `PipelineConfig`, `PipelineResult`, `rust_gdext_pipeline()` |
 
 ---
@@ -39,10 +41,12 @@ gd2rust/
 │   ├── parser/
 │   ├── ast/
 │   ├── type_inferrer/
+│   ├── scene_map/         # .tscn parser; node-path → class-name lookup
 │   ├── type_map/      # trait definition only; impls live in backends/
 │   ├── api_map/       # trait definition only; impls live in backends/
 │   ├── codegen/
 │   ├── emitter/
+│   ├── scene_updater/     # rewrites .tscn files to use Rust class names
 │   ├── pipeline/          # Pipeline, PipelineConfig, PipelineResult
 │   └── backends/
 │       └── rust_gdext/    # TypeMap + ApiMap + CodeGen + Emitter impls + rust_gdext_pipeline()
@@ -119,7 +123,10 @@ ClassRegistry::build(registry_config)
   │  parse(tokens)                                                      │
   │    → (ast::File, Vec<ParseError>)                                   │
   │                                                                     │
-  │  infer(file, &registry)                                             │
+  │  SceneMap::from_tscn(tscn_content)   (optional — if .tscn exists)  │
+  │    → SceneMap                                                       │
+  │                                                                     │
+  │  infer_with_scene_map(file, &registry, scene_map)                   │
   │    → InferResult { file, type_env, diagnostics }                    │
   │                              ↓                                      │
   │              [frontend/backend boundary]                            │
