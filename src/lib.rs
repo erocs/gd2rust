@@ -26,6 +26,7 @@
 
 pub mod shared;
 pub mod class_registry;
+pub mod scene_map;
 pub mod lexer;
 pub mod parser;
 pub mod ast;

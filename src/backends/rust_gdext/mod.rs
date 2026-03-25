@@ -143,9 +143,21 @@ fn fmt_macro(macro_name: &str, args: &[InferredType]) -> String {
     format!("{macro_name}(\"{fmt_str}\", {})", arg_list.join(", "))
 }
 
-/// Build an `Input::singleton().method(args.into(), ...)` expression.
+/// Build an `Input::singleton().method(args, ...)` expression.
+/// StringName args are passed by reference (`&{i}`) because `AsArg<StringName>`
+/// is implemented for `&StringName`, not owned `StringName`.
 fn input_singleton_call(method: &str, arg_types: &[InferredType]) -> MappedCall {
-    let args: Vec<String> = (0..arg_types.len()).map(|i| format!("{{{i}}}.into()")).collect();
+    let args: Vec<String> = arg_types
+        .iter()
+        .enumerate()
+        .map(|(i, ty)| {
+            if matches!(ty, InferredType::StringName) {
+                format!("&{{{i}}}")
+            } else {
+                format!("{{{i}}}")
+            }
+        })
+        .collect();
     MappedCall::new(format!("Input::singleton().{method}({})", args.join(", ")))
 }
 
@@ -196,7 +208,7 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
         ("get_node",           "self.base().get_node_as::<Node>({0})"),
         ("get_node_or_null",   "self.base().try_get_node_as::<Node>({0})"),
         ("has_node",           "self.base().has_node({0}.into())"),
-        ("add_child",          "self.base_mut().add_child({0})"),
+        ("add_child",          "self.base_mut().add_child(&{0})"),
         ("remove_child",       "self.base_mut().remove_child({0})"),
         ("queue_free",         "self.base_mut().queue_free()"),
         ("get_parent",         "self.base().get_parent()"),
@@ -209,6 +221,7 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
         ("find_child",         "self.base().find_child({0}.into())"),
         ("get_child_count",    "self.base().get_child_count()"),
         ("get_child",          "self.base().get_child({0})"),
+        ("duplicate",          "self.base().duplicate_node()"),
         ("is_inside_tree",     "self.base().is_inside_tree()"),
         ("set_process",        "self.base_mut().set_process({0})"),
         ("set_physics_process","self.base_mut().set_physics_process({0})"),
@@ -223,9 +236,13 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
         ("set_global_position","self.base_mut().set_global_position({0})"),
         ("translate",          "self.base_mut().translate({0})"),
         ("rotate",             "self.base_mut().rotate({0})"),
-        ("look_at",            "self.base_mut().look_at({0})"),
-        ("to_local",           "self.base().to_local({0})"),
-        ("to_global",          "self.base().to_global({0})"),
+        ("look_at",                 "self.base_mut().look_at({0})"),
+        ("look_at_from_position",   "self.base_mut().look_at_from_position({0}, {1})"),
+        ("rotate_x",                "self.base_mut().rotate_x(({0}) as f32)"),
+        ("rotate_y",                "self.base_mut().rotate_y(({0}) as f32)"),
+        ("rotate_z",                "self.base_mut().rotate_z(({0}) as f32)"),
+        ("to_local",                "self.base().to_local({0})"),
+        ("to_global",               "self.base().to_global({0})"),
         // ── CharacterBody movement ─────────────────────────────────────────────
         ("move_and_slide",           "self.base_mut().move_and_slide()"),
         ("move_and_collide",         "self.base_mut().move_and_collide({0})"),
@@ -233,6 +250,7 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
         ("is_on_wall",               "self.base().is_on_wall()"),
         ("is_on_ceiling",            "self.base().is_on_ceiling()"),
         ("get_slide_collision_count","self.base().get_slide_collision_count()"),
+        ("get_slide_collision",      "self.base_mut().get_slide_collision({0}).unwrap()"),
         ("get_last_slide_collision", "self.base().get_last_slide_collision()"),
         ("get_floor_normal",         "self.base().get_floor_normal()"),
         ("get_wall_normal",          "self.base().get_wall_normal()"),
@@ -443,7 +461,7 @@ fn map_scene_tree_method(method: &str, _: &[InferredType]) -> Option<MappedCall>
         ("change_scene_to_file",   "{self}.change_scene_to_file({0}.into())"),
         ("change_scene_to_packed", "{self}.change_scene_to_packed({0})"),
         ("create_tween",           "{self}.create_tween()"),
-        ("get_root",               "{self}.get_root()"),
+        ("get_root",               "{self}.get_root().unwrap()"),
         ("quit",                   "{self}.quit()"),
         ("reload_current_scene",   "{self}.reload_current_scene()"),
     ], method)
@@ -745,11 +763,25 @@ fn map_json_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
 /// Map generic Object methods (has_method, set, get, is_class).
 fn map_object_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
     table_lookup(&[
-        ("get",        "{self}.get({0}.into())"),
-        ("has_method", "{self}.has_method({0}.into())"),
-        ("is_class",   "{self}.is_class({0})"),
-        ("set",        "{self}.set({0}.into(), {1})"),
+        ("get",         "{self}.get({0}.into())"),
+        ("has_method",  "{self}.has_method({0}.into())"),
+        ("is_class",    "{self}.is_class({0})"),
+        ("set",         "{self}.set({0}.into(), {1})"),
+        // Node methods callable on any Object via cast (safe when colliders are Nodes)
+        // StringName args must be passed by reference (AsArg<StringName> is ByRef)
+        ("is_in_group", "{self}.cast::<Node>().is_in_group(&{0})"),
+        ("add_to_group","{ let mut _n = {self}.cast::<Node>(); _n.add_to_group(&{0}) }"),
     ], method)
+}
+
+/// Dynamic dispatch for unknown methods on an untyped `Gd<Object>` receiver.
+/// Returns `Variant`; usable as a statement or where Variant is acceptable.
+fn map_object_dynamic(method: &str, arg_types: &[InferredType]) -> MappedCall {
+    let variant_args: Vec<String> = (0..arg_types.len()).map(|i| format!("{{{i}}}.to_variant()")).collect();
+    MappedCall::new(format!(
+        "{{self}}.call(&StringName::from(\"{method}\"), &[{}])",
+        variant_args.join(", ")
+    ))
 }
 
 impl ApiMap for RustGdextApiMap {
@@ -781,12 +813,12 @@ impl ApiMap for RustGdextApiMap {
             return Some(MappedCall::new(format!("{base}.powf({exp})")));
         }
 
-        // ── rand (with_import) ────────────────────────────────────────────────
+        // ── rand — route to godot::global (no external crate needed) ─────────
         match name {
-            "randi" => return Some(MappedCall::with_import("rand::random::<i64>()", "use rand;")),
-            "randf" => return Some(MappedCall::with_import("rand::random::<f64>()", "use rand;")),
-            "randi_range" | "randf_range" =>
-                return Some(MappedCall::with_import("rand::thread_rng().gen_range({0}..={1})", "use rand::Rng;")),
+            "randi"       => return Some(MappedCall::new("godot::global::randi()")),
+            "randf"       => return Some(MappedCall::new("godot::global::randf()")),
+            "randi_range" => return Some(MappedCall::new("godot::global::randi_range({0}, {1})")),
+            "randf_range" => return Some(MappedCall::new("godot::global::randf_range(({0}) as f64, ({1}) as f64)")),
             _ => {}
         }
 
@@ -899,8 +931,18 @@ impl ApiMap for RustGdextApiMap {
             ("error_string",          "godot::global::error_string({0})"),
             ("printraw",              "print!(\"{{}}\", {0})"),
             ("print_stack",           "/* TODO: print_stack() - not supported in gdext */"),
-            ("randomize",             "/* TODO: randomize() - not directly supported; use rand::thread_rng() with a seed instead */"),
+            ("randomize",             "/* TODO: randomize() - use godot::global::randomize() instead */"),
             ("bytes_to_var_with_objects", "godot::global::bytes_to_var_with_objects({0})"),
+            // Fix B — GDScript constructor calls → Rust ::new() / from_*()
+            ("Vector2",   "Vector2::new({0}, {1})"),
+            ("Vector2i",  "Vector2i::new({0}, {1})"),
+            ("Vector3",   "Vector3::new({0}, {1}, {2})"),
+            ("Vector3i",  "Vector3i::new({0}, {1}, {2})"),
+            ("Vector4",   "Vector4::new({0}, {1}, {2}, {3})"),
+            ("Vector4i",  "Vector4i::new({0}, {1}, {2}, {3})"),
+            ("Color",     "Color::from_rgba({0}, {1}, {2}, {3})"),
+            ("Basis",     "Basis::from_cols({0}, {1}, {2})"),
+            ("NodePath",  "NodePath::from({0})"),
         ], name)
     }
 
@@ -1060,6 +1102,19 @@ impl ApiMap for RustGdextApiMap {
         }
 
         if let InferredType::Class(class) = receiver_type {
+            // PackedScene::instantiate() returns Option<Gd<Node>> in gdext;
+            // GDScript always assumes non-null so unwrap immediately.
+            if class == "PackedScene" && method == "instantiate" {
+                return Some(MappedCall::new("{self}.instantiate().unwrap()"));
+            }
+            // Node.duplicate() is deprecated in gdext; use duplicate_node() which returns Gd<T>
+            // directly (not Option). Applies to all Node subclasses.
+            if method == "duplicate" && builtin_registry().is_subclass_of(class, "Node") {
+                return Some(MappedCall::new("{self}.duplicate_node()"));
+            }
+        }
+
+        if let InferredType::Class(class) = receiver_type {
             if class == "Timer" {
                 if let Some(mc) = map_timer_method(method, arg_types) {
                     return Some(mc);
@@ -1095,6 +1150,55 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
+        // KinematicCollision2D/3D methods that return Option<Gd<T>> in gdext need .unwrap()
+        if let InferredType::Class(class) = receiver_type {
+            if class == "KinematicCollision3D" || class == "KinematicCollision2D" {
+                if matches!(method, "get_collider") {
+                    return Some(MappedCall::new("{self}.get_collider().unwrap()"));
+                }
+            }
+        }
+
+        // InputEvent methods — StringName args need & prefix
+        if let InferredType::Class(class) = receiver_type {
+            if class.contains("InputEvent") {
+                let mc = match method {
+                    "is_action_pressed"      => Some(MappedCall::new("{self}.is_action_pressed(&{0})")),
+                    "is_action_just_pressed" => Some(MappedCall::new("{self}.is_action_just_pressed(&{0})")),
+                    "is_action_released"     => Some(MappedCall::new("{self}.is_action_released(&{0})")),
+                    "is_action_just_released"=> Some(MappedCall::new("{self}.is_action_just_released(&{0})")),
+                    "is_action"              => Some(MappedCall::new("{self}.is_action(&{0})")),
+                    _ => None,
+                };
+                if let Some(mc) = mc { return Some(mc); }
+            }
+        }
+
+        // Gd<Node> receivers: cast to specific subtype for CanvasItem/Timer methods
+        if let InferredType::Class(class) = receiver_type {
+            if class == "Node" {
+                let mc = match method {
+                    "hide"  => Some(MappedCall::with_import("{self}.cast::<CanvasItem>().hide()", "use godot::classes::CanvasItem;")),
+                    "show"  => Some(MappedCall::with_import("{self}.cast::<CanvasItem>().show()", "use godot::classes::CanvasItem;")),
+                    "stop"  => Some(MappedCall::with_import("{self}.cast::<Timer>().stop()", "use godot::classes::Timer;")),
+                    "start" => Some(MappedCall::with_import("{self}.cast::<Timer>().start()", "use godot::classes::Timer;")),
+                    _ => None,
+                };
+                if let Some(mc) = mc { return Some(mc); }
+            }
+        }
+
+        // Methods on untyped Gd<Object> receivers: check known table, then dynamic dispatch
+        if let InferredType::Class(class) = receiver_type {
+            if class == "Object" {
+                if let Some(mc) = map_object_method(method, arg_types) {
+                    return Some(mc);
+                }
+                // Unknown method on bare Object: use dynamic dispatch via Gd::call()
+                return Some(map_object_dynamic(method, arg_types));
+            }
+        }
+
         // Node self-methods — for Node subclasses, unknown (user-defined) classes, or
         // the Input singleton (which falls through after its own method check above).
         if let InferredType::Class(class) = receiver_type {
@@ -1114,6 +1218,37 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
+        None
+    }
+
+    fn is_godot_builtin_class(&self, name: &str) -> bool {
+        builtin_registry().is_known(name)
+    }
+
+    fn map_property_setter(
+        &self,
+        receiver_type: &InferredType,
+        prop: &str,
+        receiver_str: &str,
+        val_str: &str,
+    ) -> Option<String> {
+        if let InferredType::Class(class) = receiver_type {
+            // Light3D and subclasses use set_param(Param::ENERGY, value) for light_energy,
+            // not a direct set_light_energy() method.
+            if builtin_registry().is_subclass_of(class, "Light3D") {
+                let param = match prop {
+                    "light_energy"          => Some("ENERGY"),
+                    "light_indirect_energy" => Some("INDIRECT_ENERGY"),
+                    "light_specular"        => Some("SPECULAR"),
+                    _ => None,
+                };
+                if let Some(param_name) = param {
+                    return Some(format!(
+                        "{receiver_str}.set_param(light_3d::Param::{param_name}, {val_str} as f32)"
+                    ));
+                }
+            }
+        }
         None
     }
 }

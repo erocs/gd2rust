@@ -13,8 +13,8 @@ fn test_var_declaration_with_initializer_emitted() {
         "extends Node\nfunc setup():\n    var x: int = 5\n"
     );
     assert!(
-        src.source.contains("let x"),
-        "expected 'let x' for var declaration in source:\n{}", src.source
+        src.source.contains("let mut x"),
+        "expected 'let mut x' for var declaration in source:\n{}", src.source
     );
     assert!(
         src.source.contains("= 5"),
@@ -24,13 +24,13 @@ fn test_var_declaration_with_initializer_emitted() {
 
 #[test]
 fn test_var_declaration_without_initializer_emitted() {
-    // `var x: int` without a default must still emit `let x`
+    // `var x: int` without a default must still emit `let mut x`
     let src = full_pipeline(
         "extends Node\nfunc setup():\n    var x: int\n"
     );
     assert!(
-        src.source.contains("let x"),
-        "expected 'let x' for uninitialized var declaration in source:\n{}", src.source
+        src.source.contains("let mut x"),
+        "expected 'let mut x' for uninitialized var declaration in source:\n{}", src.source
     );
 }
 
@@ -157,7 +157,7 @@ fn test_method_body_with_var_decl_if_and_return() {
     let src = full_pipeline(
         "extends Node\nvar x: int\nfunc normalize() -> int:\n    var result: int = x\n    if result < 0:\n        result = 0\n    return result\n"
     );
-    assert!(src.source.contains("let result"), "expected 'let result'; source:\n{}", src.source);
+    assert!(src.source.contains("let mut result"), "expected 'let mut result'; source:\n{}", src.source);
     assert!(src.source.contains("if result < 0"), "expected 'if result < 0'; source:\n{}", src.source);
     assert!(src.source.contains("return result"), "expected 'return result'; source:\n{}", src.source);
 }

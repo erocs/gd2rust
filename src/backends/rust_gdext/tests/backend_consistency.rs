@@ -1,28 +1,23 @@
 use super::*;
 
-// Verify that the Rust type produced by TypeMap for Int (`i64`) appears
-// in the randi() expression from ApiMap, so the backend is internally coherent.
+// randi() and randf() use godot::global; expressions reference the Godot namespace.
 #[test]
 fn test_int_type_consistent_with_randi_expression() {
-    let int_type = RustGdextTypeMap.map_type(&InferredType::Int);
     let randi = RustGdextApiMap.map_free_call("randi", &[]).unwrap();
     assert!(
-        randi.expression.contains(&int_type),
-        "randi() expression '{}' should contain Int type '{}' for type coherence",
-        randi.expression, int_type
+        randi.expression.contains("godot::global::randi"),
+        "randi() expression '{}' should use godot::global",
+        randi.expression
     );
 }
 
-// Verify that the Rust type produced by TypeMap for Float (`f64`) appears
-// in the randf() expression from ApiMap.
 #[test]
 fn test_float_type_consistent_with_randf_expression() {
-    let float_type = RustGdextTypeMap.map_type(&InferredType::Float);
     let randf = RustGdextApiMap.map_free_call("randf", &[]).unwrap();
     assert!(
-        randf.expression.contains(&float_type),
-        "randf() expression '{}' should contain Float type '{}' for type coherence",
-        randf.expression, float_type
+        randf.expression.contains("godot::global::randf"),
+        "randf() expression '{}' should use godot::global",
+        randf.expression
     );
 }
 

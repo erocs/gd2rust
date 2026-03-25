@@ -7,7 +7,7 @@
 //! This module is split into one file per submodule under `tests/`.
 
 use std::path::PathBuf;
-use super::{infer, InferResult, TypeError};
+use super::{infer, infer_with_scene_map, InferResult, TypeError};
 use crate::lexer::lex;
 use crate::parser::parse;
 use crate::class_registry::{ClassRegistry, RegistryConfig};
@@ -99,3 +99,4 @@ mod builtin_geometry_constructors;
 
 mod property_accessor_types;
 mod vector4i_type;
+mod scene_map_tests;

@@ -64,6 +64,9 @@ pub struct ClassEntry {
     pub signals: Vec<SignalEntry>,
     pub source: ClassSource,
     pub is_singleton: bool,
+    /// Maps GDScript constant name (e.g. "WINDOW_MODE_FULLSCREEN") to
+    /// (enum_name, variant_name), e.g. ("WindowMode", "FULLSCREEN").
+    pub enum_constants: HashMap<String, (String, String)>,
 }
 
 // ── RegistryConfig ────────────────────────────────────────────────────────────
@@ -327,6 +330,14 @@ impl ClassRegistry {
             .find_map(|e| e.signals.iter().find(|s| s.name == signal))
     }
 
+    /// Look up a GDScript class enum constant (e.g. `("DisplayServer", "WINDOW_MODE_FULLSCREEN")`)
+    /// and return `(enum_name, variant_short_name)`, e.g. `("WindowMode", "FULLSCREEN")`.
+    pub fn resolve_enum_constant(&self, class: &str, constant: &str) -> Option<(String, String)> {
+        self.inheritance_chain(class)
+            .into_iter()
+            .find_map(|e| e.enum_constants.get(constant).cloned())
+    }
+
     pub fn class_names(&self) -> impl Iterator<Item = &str> + '_ {
         self.classes.keys().map(|s| s.as_str())
     }
@@ -413,6 +424,20 @@ fn parse_godot_type(type_str: &str) -> InferredType {
         "PackedColorArray"    => InferredType::PackedColorArray,
         other                 => InferredType::Class(other.to_string()),
     }
+}
+
+/// Convert CamelCase → SCREAMING_SNAKE (e.g. "WindowMode" → "WINDOW_MODE").
+fn camel_to_screaming_snake(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 4);
+    for (i, c) in s.char_indices() {
+        if c.is_uppercase() && i > 0 {
+            out.push('_');
+        }
+        for u in c.to_uppercase() {
+            out.push(u);
+        }
+    }
+    out
 }
 
 fn parse_params(args: &serde_json::Value) -> Vec<ParamEntry> {
@@ -511,6 +536,31 @@ fn parse_api_json(
             })
             .collect();
 
+        // Enum constants: map GDScript name → (EnumName, VariantShortName)
+        let mut enum_constants: HashMap<String, (String, String)> = HashMap::new();
+        if let Some(enums) = cls["enums"].as_array() {
+            for enum_entry in enums {
+                let enum_name = match enum_entry["name"].as_str() {
+                    Some(n) if !n.is_empty() => n.to_string(),
+                    _ => continue,
+                };
+                // Compute SCREAMING_SNAKE prefix from CamelCase enum name
+                let prefix = camel_to_screaming_snake(&enum_name) + "_";
+                if let Some(values) = enum_entry["values"].as_array() {
+                    for val in values {
+                        let const_name = match val["name"].as_str() {
+                            Some(n) if !n.is_empty() => n.to_string(),
+                            _ => continue,
+                        };
+                        let variant = const_name.strip_prefix(&prefix)
+                            .unwrap_or(&const_name)
+                            .to_string();
+                        enum_constants.insert(const_name, (enum_name.clone(), variant));
+                    }
+                }
+            }
+        }
+
         classes.insert(name.clone(), ClassEntry {
             name,
             parent,
@@ -519,6 +569,7 @@ fn parse_api_json(
             signals,
             source: ClassSource::Builtin,
             is_singleton,
+            enum_constants,
         });
     }
 
@@ -587,6 +638,7 @@ fn scan_gd_file_full(file: &PathBuf, content: &str) -> Option<ClassEntry> {
         signals: vec![],
         source: ClassSource::UserDefined { file: file.clone() },
         is_singleton: false,
+        enum_constants: HashMap::new(),
     })
 }
 
@@ -652,5 +704,6 @@ fn scan_gd_file(file: &PathBuf, content: &str) -> Option<ClassEntry> {
         signals: vec![],
         source: ClassSource::UserDefined { file: file.clone() },
         is_singleton: false,
+        enum_constants: HashMap::new(),
     })
 }

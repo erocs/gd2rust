@@ -137,9 +137,14 @@ impl Pipeline {
                 all_errors.push(e.into_diagnostic());
             }
 
+            // Load scene map if a matching .tscn file exists alongside the .gd file.
+            let scene_map = load_scene_map_for(path, verbose);
+
             // Type-infer.
             if verbose { eprintln!("[gd2rust] type-inferring: {}", path.display()); }
-            let infer_result = crate::type_inferrer::infer(ast_file, &registry);
+            let infer_result = crate::type_inferrer::infer_with_scene_map(
+                ast_file, &registry, scene_map.as_ref(),
+            );
             if verbose { eprintln!("[gd2rust]   {} diagnostics", infer_result.diagnostics.len()); }
             for d in infer_result.diagnostics {
                 if d.is_error() {
@@ -169,8 +174,11 @@ impl Pipeline {
             }
 
             // Fill in class_name from file stem if codegen returned empty.
+            // Also replace the __GdClass placeholder in the source with the PascalCase name.
             if gen_src.class_name.is_empty() {
                 if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    let pascal = stem_to_pascal_case(stem);
+                    gen_src.source = gen_src.source.replace("__GdClass", &pascal);
                     gen_src.class_name = stem.to_string();
                 }
             }
@@ -202,6 +210,39 @@ impl Pipeline {
             emit_output,
             warnings: all_warnings,
         })
+    }
+}
+
+// ── helpers ───────────────────────────────────────────────────────────────────
+
+/// Convert a snake_case or lower_snake file stem to PascalCase.
+/// E.g., `coin_pickup` → `CoinPickup`, `bullet` → `Bullet`, `my_class` → `MyClass`.
+fn stem_to_pascal_case(stem: &str) -> String {
+    stem.split('_')
+        .filter(|s| !s.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                None => String::new(),
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            }
+        })
+        .collect()
+}
+
+/// Try to load a `SceneMap` for `gd_path` by looking for a `.tscn` file with
+/// the same stem in the same directory.  Returns `None` if no scene file exists
+/// or it can't be read.
+fn load_scene_map_for(gd_path: &std::path::Path, verbose: bool) -> Option<crate::scene_map::SceneMap> {
+    let tscn_path = gd_path.with_extension("tscn");
+    match std::fs::read_to_string(&tscn_path) {
+        Ok(content) => {
+            if verbose {
+                eprintln!("[gd2rust]   loading scene map: {}", tscn_path.display());
+            }
+            Some(crate::scene_map::SceneMap::from_tscn(&content))
+        }
+        Err(_) => None,
     }
 }
 

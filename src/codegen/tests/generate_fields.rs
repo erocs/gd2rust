@@ -79,3 +79,21 @@ fn test_non_annotated_field_present_without_export() {
         "expected '#[export]' to be absent from source:\n{}", src.source
     );
 }
+
+#[test]
+fn test_export_class_field_wraps_in_option_gd() {
+    let src = full_pipeline("extends Node\n@export var mob_scene: PackedScene\n");
+    assert!(
+        src.source.contains("Option<Gd<PackedScene>>"),
+        "@export class field must use Option<Gd<T>>; got:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_export_class_field_init_is_none() {
+    let src = full_pipeline("extends Node\n@export var mob_scene: PackedScene\n");
+    assert!(
+        src.source.contains("mob_scene: None"),
+        "@export class field init must be None; got:\n{}", src.source
+    );
+}

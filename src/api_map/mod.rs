@@ -112,6 +112,24 @@ pub trait ApiMap: Send + Sync {
         method: &str,
         arg_types: &[InferredType],
     ) -> Option<MappedCall>;
+
+    /// Returns true if `name` is a known Godot engine class (not a user-defined class).
+    /// Used to avoid emitting `use godot::classes::UserClass;` for user-defined types.
+    fn is_godot_builtin_class(&self, _name: &str) -> bool { false }
+
+    /// Attempt to translate a GDScript property setter `receiver.prop = val` to a Rust
+    /// expression. Returns `None` if the default `receiver.set_{prop}(val)` convention applies.
+    /// `receiver_str` and `val_str` are already-generated Rust expressions.
+    fn map_property_setter(
+        &self,
+        receiver_type: &InferredType,
+        prop: &str,
+        receiver_str: &str,
+        val_str: &str,
+    ) -> Option<String> {
+        let _ = (receiver_type, prop, receiver_str, val_str);
+        None
+    }
 }
 
 #[cfg(test)]

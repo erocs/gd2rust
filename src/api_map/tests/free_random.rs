@@ -6,25 +6,23 @@ fn test_randi_returns_some() {
 }
 
 #[test]
-fn test_randi_expression_contains_rand_random_i64() {
+fn test_randi_expression_uses_godot_global() {
     let result = RustGdextApiMap.map_free_call("randi", &[]).unwrap();
     assert!(
-        result.expression.contains("rand::random"),
-        "expected 'rand::random' in:\n{:?}",
-        result.expression
-    );
-    assert!(
-        result.expression.contains("i64"),
-        "expected 'i64' in:\n{:?}",
+        result.expression.contains("godot::global::randi()"),
+        "expected 'godot::global::randi()' in:\n{:?}",
         result.expression
     );
 }
 
 #[test]
-fn test_randi_has_rand_import() {
+fn test_randi_has_no_rand_import() {
     let result = RustGdextApiMap.map_free_call("randi", &[]).unwrap();
-    assert!(!result.required_imports.is_empty());
-    assert!(result.required_imports.iter().any(|i| i.contains("rand")));
+    assert!(
+        result.required_imports.is_empty(),
+        "randi must not require any import (uses godot::global): {:?}",
+        result.required_imports
+    );
 }
 
 #[test]
@@ -33,25 +31,23 @@ fn test_randf_returns_some() {
 }
 
 #[test]
-fn test_randf_expression_contains_rand_random_f64() {
+fn test_randf_expression_uses_godot_global() {
     let result = RustGdextApiMap.map_free_call("randf", &[]).unwrap();
     assert!(
-        result.expression.contains("rand::random"),
-        "expected 'rand::random' in:\n{:?}",
-        result.expression
-    );
-    assert!(
-        result.expression.contains("f64"),
-        "expected 'f64' in:\n{:?}",
+        result.expression.contains("godot::global::randf()"),
+        "expected 'godot::global::randf()' in:\n{:?}",
         result.expression
     );
 }
 
 #[test]
-fn test_randf_has_rand_import() {
+fn test_randf_has_no_rand_import() {
     let result = RustGdextApiMap.map_free_call("randf", &[]).unwrap();
-    assert!(!result.required_imports.is_empty());
-    assert!(result.required_imports.iter().any(|i| i.contains("rand")));
+    assert!(
+        result.required_imports.is_empty(),
+        "randf must not require any import (uses godot::global): {:?}",
+        result.required_imports
+    );
 }
 
 #[test]
@@ -63,38 +59,29 @@ fn test_randi_range_returns_some() {
 }
 
 #[test]
-fn test_randi_range_expression_contains_gen_range() {
+fn test_randi_range_expression_uses_godot_global() {
     let result = RustGdextApiMap.map_free_call(
         "randi_range",
         &[InferredType::Int, InferredType::Int],
     ).unwrap();
     assert!(
-        result.expression.contains("gen_range"),
-        "expected 'gen_range' in:\n{:?}",
+        result.expression.contains("godot::global::randi_range("),
+        "expected 'godot::global::randi_range(' in:\n{:?}",
         result.expression
     );
 }
 
 #[test]
-fn test_randi_range_expression_contains_inclusive_range() {
+fn test_randi_range_has_no_rand_import() {
     let result = RustGdextApiMap.map_free_call(
         "randi_range",
         &[InferredType::Int, InferredType::Int],
     ).unwrap();
     assert!(
-        result.expression.contains("..="),
-        "expected '..=' in:\n{:?}",
-        result.expression
+        result.required_imports.is_empty(),
+        "randi_range must not require any import (uses godot::global): {:?}",
+        result.required_imports
     );
-}
-
-#[test]
-fn test_randi_range_has_rand_rng_import() {
-    let result = RustGdextApiMap.map_free_call(
-        "randi_range",
-        &[InferredType::Int, InferredType::Int],
-    ).unwrap();
-    assert!(result.required_imports.iter().any(|i| i.contains("Rng")));
 }
 
 #[test]
@@ -106,25 +93,29 @@ fn test_randf_range_returns_some() {
 }
 
 #[test]
-fn test_randf_range_expression_contains_gen_range() {
+fn test_randf_range_expression_uses_godot_global() {
     let result = RustGdextApiMap.map_free_call(
         "randf_range",
         &[InferredType::Float, InferredType::Float],
     ).unwrap();
     assert!(
-        result.expression.contains("gen_range"),
-        "expected 'gen_range' in:\n{:?}",
+        result.expression.contains("godot::global::randf_range("),
+        "expected 'godot::global::randf_range(' in:\n{:?}",
         result.expression
     );
 }
 
 #[test]
-fn test_randf_range_has_rand_rng_import() {
+fn test_randf_range_has_no_rand_import() {
     let result = RustGdextApiMap.map_free_call(
         "randf_range",
         &[InferredType::Float, InferredType::Float],
     ).unwrap();
-    assert!(result.required_imports.iter().any(|i| i.contains("Rng")));
+    assert!(
+        result.required_imports.is_empty(),
+        "randf_range must not require any import (uses godot::global): {:?}",
+        result.required_imports
+    );
 }
 
 #[test]
@@ -141,36 +132,6 @@ fn test_seed_expression_contains_comment_noting_unsupported() {
         "expected 'seed' in:\n{:?}",
         result.expression
     );
-}
-
-#[test]
-fn test_randi_has_exact_rand_import() {
-    let result = RustGdextApiMap.map_free_call("randi", &[]).unwrap();
-    assert_eq!(result.required_imports[0], "use rand;");
-}
-
-#[test]
-fn test_randf_has_exact_rand_import() {
-    let result = RustGdextApiMap.map_free_call("randf", &[]).unwrap();
-    assert_eq!(result.required_imports[0], "use rand;");
-}
-
-#[test]
-fn test_randi_range_has_exact_rand_rng_import() {
-    let result = RustGdextApiMap.map_free_call(
-        "randi_range",
-        &[InferredType::Int, InferredType::Int],
-    ).unwrap();
-    assert_eq!(result.required_imports[0], "use rand::Rng;");
-}
-
-#[test]
-fn test_randf_range_has_exact_rand_rng_import() {
-    let result = RustGdextApiMap.map_free_call(
-        "randf_range",
-        &[InferredType::Float, InferredType::Float],
-    ).unwrap();
-    assert_eq!(result.required_imports[0], "use rand::Rng;");
 }
 
 #[test]

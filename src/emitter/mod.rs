@@ -224,7 +224,15 @@ pub fn emit(
     let compat_version = truncate_to_major_minor(godot_version);
 
     // Workspace Cargo.toml
-    let members: Vec<String> = sources.iter().map(|s| s.class_name.to_lowercase()).collect();
+    let members: Vec<String> = sources.iter().map(|s| {
+        let raw = s.class_name.to_lowercase();
+        // Fix O: Rust package names must not start with a digit.
+        if raw.chars().next().map_or(false, |c| c.is_ascii_digit()) {
+            format!("_{raw}")
+        } else {
+            raw
+        }
+    }).collect();
     let workspace_cargo_content = generate_workspace_cargo(&members);
     let workspace_cargo_path = project_dir.join("Cargo.toml");
     write_file(&workspace_cargo_path, &workspace_cargo_content)
@@ -246,7 +254,13 @@ pub fn emit(
 
     // Per-class crate files
     for src in &sources {
-        let crate_name = src.class_name.to_lowercase();
+        let raw_name = src.class_name.to_lowercase();
+        // Fix O: Rust package names must not start with a digit.
+        let crate_name = if raw_name.chars().next().map_or(false, |c| c.is_ascii_digit()) {
+            format!("_{raw_name}")
+        } else {
+            raw_name
+        };
         let crate_dir = project_dir.join(&crate_name);
         let src_dir = crate_dir.join("src");
         std::fs::create_dir_all(&src_dir).map_err(|e| {

@@ -11,6 +11,7 @@ use crate::ast::{
     WhileStmt, MatchStmt, AssignStmt, AugAssignStmt,
 };
 use crate::class_registry::ClassRegistry;
+use crate::scene_map::SceneMap;
 use crate::shared::{Diagnostic, InferredType, Span, TypeEnv, TypeEnvBuilder};
 
 #[cfg(test)]
@@ -92,7 +93,15 @@ pub struct InferResult {
 // ── infer() ───────────────────────────────────────────────────────────────────
 
 pub fn infer(file: File, registry: &ClassRegistry) -> InferResult {
-    let mut ctx = Inferrer::new(registry);
+    infer_with_scene_map(file, registry, None)
+}
+
+pub fn infer_with_scene_map(
+    file: File,
+    registry: &ClassRegistry,
+    scene_map: Option<&SceneMap>,
+) -> InferResult {
+    let mut ctx = Inferrer::new(registry, scene_map);
     let file = ctx.process_file(file);
     InferResult {
         file,
@@ -105,6 +114,7 @@ pub fn infer(file: File, registry: &ClassRegistry) -> InferResult {
 
 struct Inferrer<'a> {
     registry: &'a ClassRegistry,
+    scene_map: Option<&'a SceneMap>,
     diagnostics: Vec<Diagnostic>,
     class_name: Option<String>,
     extends: Option<String>,
@@ -118,9 +128,10 @@ struct Inferrer<'a> {
 }
 
 impl<'a> Inferrer<'a> {
-    fn new(registry: &'a ClassRegistry) -> Self {
+    fn new(registry: &'a ClassRegistry, scene_map: Option<&'a SceneMap>) -> Self {
         Inferrer {
             registry,
+            scene_map,
             diagnostics: vec![],
             class_name: None,
             extends: None,
@@ -245,6 +256,44 @@ impl<'a> Inferrer<'a> {
         InferredType::Variant
     }
 
+    /// Like `resolve_name` but for explicit `as TypeName` casts: preserves the
+    /// user-stated class name even when unknown (so cross-file types are usable when
+    /// all scripts are compiled together). Falls back to `Variant` only for primitives.
+    fn resolve_type_name(&mut self, name: &str) -> InferredType {
+        if let Some(ty) = builtin_type(name) { return ty; }
+        // Treat any uppercase name as a class — known or not — since the user explicitly cast to it.
+        InferredType::Class(name.to_string())
+    }
+
+    /// Resolve a node path like "UserInterface/Retry" or "Player" to a class name.
+    ///
+    /// Priority:
+    /// 1. Scene map exact lookup (most accurate — uses actual scene data)
+    /// 2. Last path segment is a known Godot class name (heuristic)
+    /// 3. Fall back to "Node"
+    fn resolve_node_path_class(&self, path: &str) -> String {
+        if let Some(map) = self.scene_map {
+            if let Some(class) = map.get_class(path) {
+                return class.to_string();
+            }
+        }
+        let last = path.rsplit('/').next().unwrap_or(path);
+        if self.registry.is_known(last) { last.to_string() } else { "Node".to_string() }
+    }
+
+    /// For an explicit `get_node(^"path")` call, extract the path string from the
+    /// argument and look it up in the scene map.  Returns `None` if no scene map
+    /// is loaded or the path is unknown.
+    fn resolve_getnode_call_type(&self, args: &[Expr]) -> Option<String> {
+        let first = args.first()?;
+        let path = match &first.kind {
+            ExprKind::NodePathLit(s) | ExprKind::StringNameLit(s) | ExprKind::StringLit(s) => s.clone(),
+            _ => return None,
+        };
+        let class = self.resolve_node_path_class(&path);
+        if class == "Node" { None } else { Some(class) }
+    }
+
     // ── Item processing ───────────────────────────────────────────────────────
 
     fn process_item(&mut self, item: Item) -> Item {
@@ -306,12 +355,29 @@ impl<'a> Inferrer<'a> {
     fn process_class_var(&mut self, mut var: ClassVar) -> ClassVar {
         let init_ann = var.default_value.take().map(|e| self.annotate_expr(e));
 
+        let is_export_annotated = var.annotations.iter().any(|a| matches!(a,
+            crate::ast::Annotation::Export
+            | crate::ast::Annotation::ExportRange { .. }
+            | crate::ast::Annotation::ExportEnum { .. }
+            | crate::ast::Annotation::ExportGroup(_)
+            | crate::ast::Annotation::ExportSubgroup(_)
+            | crate::ast::Annotation::ExportFlags(_)
+            | crate::ast::Annotation::ExportMultiline
+            | crate::ast::Annotation::ExportPlaceholder(_)
+            | crate::ast::Annotation::ExportFile
+            | crate::ast::Annotation::ExportDir
+            | crate::ast::Annotation::ExportGlobalFile
+            | crate::ast::Annotation::ExportGlobalDir
+        ));
         let ty = if let Some(ref th) = var.type_hint {
             let resolved = self.resolve_type(th);
-            // Wrap in Optional when the default value is a null literal and the
-            // resolved type is a class (primitives cannot be null in well-typed GDScript).
+            // Wrap in Optional when:
+            // - the default value is a null literal, OR
+            // - the field has @export and the type is a Godot class (exported Gd<T> fields must be Option<Gd<T>>)
             if let InferredType::Class(_) = &resolved {
-                if matches!(init_ann.as_ref().map(|e| &e.kind), Some(ExprKind::Null)) {
+                if matches!(init_ann.as_ref().map(|e| &e.kind), Some(ExprKind::Null))
+                    || is_export_annotated
+                {
                     InferredType::Optional(Box::new(resolved))
                 } else {
                     resolved
@@ -388,6 +454,15 @@ impl<'a> Inferrer<'a> {
             if let Some(ref ty) = p.inferred_type {
                 self.set_local(p.name.value.clone(), ty.clone());
             }
+        }
+        // Override delta param type for physics/process virtual methods (it's f64 in gdext)
+        match func.name.value.as_str() {
+            "_physics_process" | "_process" => {
+                if let Some(p) = params.first() {
+                    self.set_local(p.name.value.clone(), InferredType::Float);
+                }
+            }
+            _ => {}
         }
         let body: Vec<Stmt> = func.body.into_iter().map(|s| self.process_stmt(s)).collect();
         self.local_scopes.pop();
@@ -629,10 +704,12 @@ impl<'a> Inferrer<'a> {
             ExprKind::Null         => (ExprKind::Null,          InferredType::Variant),
 
             ExprKind::GetNode(s) => {
-                (ExprKind::GetNode(s), InferredType::Class("Node".to_string()))
+                let class = self.resolve_node_path_class(&s.value);
+                (ExprKind::GetNode(s), InferredType::Class(class))
             }
             ExprKind::UniqueNode(s) => {
-                (ExprKind::UniqueNode(s), InferredType::Class("Node".to_string()))
+                let class = self.resolve_node_path_class(&s.value);
+                (ExprKind::UniqueNode(s), InferredType::Class(class))
             }
 
             ExprKind::SelfExpr => {
@@ -709,11 +786,26 @@ impl<'a> Inferrer<'a> {
             }
 
             ExprKind::BinOp(lhs, op, rhs) => {
+                // For `expr as TypeName`, the result type is the cast target.
+                // If the RHS is an uppercase Name (a class name), use Class(name) directly.
+                let cast_type = if op == BinOp::As {
+                    if let ExprKind::Name(ref type_name) = rhs.kind {
+                        if type_name.chars().next().map_or(false, |c| c.is_uppercase()) {
+                            Some(self.resolve_type_name(type_name))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 let lhs_ann = Box::new(self.annotate_expr(*lhs));
                 let rhs_ann = Box::new(self.annotate_expr(*rhs));
                 let lty = lhs_ann.inferred_type.clone().unwrap_or(InferredType::Variant);
                 let rty = rhs_ann.inferred_type.clone().unwrap_or(InferredType::Variant);
-                let result_ty = infer_binop(&lty, &op, &rty);
+                let result_ty = cast_type.unwrap_or_else(|| infer_binop(&lty, &op, &rty));
                 (ExprKind::BinOp(lhs_ann, op, rhs_ann), result_ty)
             }
 
@@ -750,7 +842,17 @@ impl<'a> Inferrer<'a> {
                     .map(|e| e.inferred_type.clone().unwrap_or(InferredType::Variant))
                     .collect();
 
-                let (callee_ann, ret_ty) = self.resolve_call(*callee, &arg_types, span);
+                let (callee_ann, mut ret_ty) = self.resolve_call(*callee, &arg_types, span);
+
+                // Override return type for get_node(^"path") using scene map.
+                if let ExprKind::Name(ref name) = callee_ann.kind {
+                    if name == "get_node" || name == "get_node_or_null" {
+                        if let Some(class) = self.resolve_getnode_call_type(&args_ann) {
+                            ret_ty = InferredType::Class(class);
+                        }
+                    }
+                }
+
                 (ExprKind::Call {
                     callee: Box::new(callee_ann),
                     args: args_ann,
@@ -849,6 +951,10 @@ impl<'a> Inferrer<'a> {
         if is_builtin(name) {
             return InferredType::Callable;
         }
+        // GDScript float constants
+        if matches!(name, "PI" | "TAU" | "INF" | "NAN") {
+            return InferredType::Float;
+        }
         // Type constructors / class names used as values (e.g. `Node.new()`, `NodePath`)
         if builtin_type(name).is_some() || self.registry.is_known(name) {
             return InferredType::Class(name.to_string());
@@ -870,7 +976,41 @@ impl<'a> Inferrer<'a> {
             InferredType::Optional(inner) => inner.as_ref(),
             other => other,
         };
+        // Vector/Color component fields → Float (f32 in godot-rust)
+        match (effective_ty, attr) {
+            (InferredType::Vector2 | InferredType::Vector2i, "x" | "y") |
+            (InferredType::Vector3 | InferredType::Vector3i, "x" | "y" | "z") |
+            (InferredType::Vector4 | InferredType::Vector4i, "x" | "y" | "z" | "w") |
+            (InferredType::Color, "r" | "g" | "b" | "a") => return InferredType::Float,
+            _ => {}
+        }
         if let InferredType::Class(class) = effective_ty {
+            // Vector/Color class names used as values (e.g. from Vector3.ZERO attribute access)
+            // also have float component fields
+            if matches!(
+                (class.as_str(), attr),
+                ("Vector2" | "Vector2i", "x" | "y") |
+                ("Vector3" | "Vector3i", "x" | "y" | "z") |
+                ("Vector4" | "Vector4i", "x" | "y" | "z" | "w") |
+                ("Color", "r" | "g" | "b" | "a")
+            ) {
+                return InferredType::Float;
+            }
+            // Static constants on vector/color types (ALL_CAPS) return the type itself
+            // e.g. Vector3.ZERO, Vector3.ONE, Color.RED → InferredType::Vector3, InferredType::Color
+            if matches!(class.as_str(), "Vector2" | "Vector2i" | "Vector3" | "Vector3i" | "Vector4" | "Vector4i" | "Color")
+                && attr.chars().all(|c| c.is_ascii_uppercase() || c == '_' || c.is_ascii_digit())
+            {
+                if let Some(ty) = builtin_type(class) {
+                    return ty;
+                }
+            }
+            // Enum constants (e.g. DisplayServer.WINDOW_MODE_FULLSCREEN → Enum)
+            if attr.chars().all(|c| c.is_ascii_uppercase() || c == '_' || c.is_ascii_digit()) {
+                if let Some((enum_name, _variant)) = self.registry.resolve_enum_constant(class, attr) {
+                    return InferredType::Enum { class: Some(class.to_string()), name: enum_name };
+                }
+            }
             if let Some(prop) = self.registry.resolve_property(class, attr) {
                 return prop.ty.clone();
             }

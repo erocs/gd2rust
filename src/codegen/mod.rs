@@ -3,7 +3,7 @@
 //!
 //! See `docs/api/codegen.md` for the full API specification.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, HashMap};
 use crate::ast::{
     File, Item, ClassVar, Func, Signal, Annotation, InnerClass,
     Stmt, StmtKind, Expr, ExprKind, BinOp, UnaryOp, AugAssignOp,
@@ -94,6 +94,153 @@ pub fn generate(
     (src, gen.errors)
 }
 
+// ── Naming helpers ────────────────────────────────────────────────────────────
+
+/// CamelCase → snake_case (e.g. "DirectionalLight3D" → "directional_light_3d").
+fn to_snake_case(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len() + 4);
+    for (i, &c) in chars.iter().enumerate() {
+        let prev = if i > 0 { Some(chars[i - 1]) } else { None };
+        let next = chars.get(i + 1).copied();
+        if c.is_uppercase() {
+            let boundary = match prev {
+                Some(p) if p.is_lowercase() => true,
+                Some(p) if p.is_uppercase() => next.map_or(false, |n| n.is_lowercase()),
+                _ => false,
+            };
+            if boundary { out.push('_'); }
+            out.extend(c.to_lowercase());
+        } else if c.is_ascii_digit() {
+            if prev.map_or(false, |p| p.is_alphabetic()) {
+                out.push('_');
+            }
+            out.push(c);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Strip the SCREAMING_SNAKE prefix derived from `enum_name` from a GDScript
+/// constant name.  E.g. enum_name="WindowMode", const="WINDOW_MODE_FULLSCREEN"
+/// → "FULLSCREEN".
+fn strip_enum_prefix<'a>(enum_name: &str, const_name: &'a str) -> &'a str {
+    // Build the prefix: CamelCase → SCREAMING_SNAKE + "_"
+    let mut prefix = String::with_capacity(enum_name.len() + 5);
+    for (i, c) in enum_name.char_indices() {
+        if c.is_uppercase() && i > 0 {
+            prefix.push('_');
+        }
+        for u in c.to_uppercase() {
+            prefix.push(u);
+        }
+    }
+    prefix.push('_');
+    const_name.strip_prefix(prefix.as_str()).unwrap_or(const_name)
+}
+
+// ── Variant-param inference helpers ───────────────────────────────────────────
+
+/// Walk all statements and collect field accesses on the named variables.
+/// Returns: param_name → set of fields accessed (e.g. "x", "y", "z").
+fn collect_field_accesses(stmts: &[Stmt], names: &HashSet<String>) -> HashMap<String, HashSet<String>> {
+    let mut acc: HashMap<String, HashSet<String>> = HashMap::new();
+    for s in stmts { walk_stmt(s, names, &mut acc); }
+    acc
+}
+
+fn walk_stmt(stmt: &Stmt, names: &HashSet<String>, acc: &mut HashMap<String, HashSet<String>>) {
+    match &stmt.kind {
+        StmtKind::ExprStmt(e) => walk_expr(e, names, acc),
+        StmtKind::Assign(a) => { walk_expr(&a.target, names, acc); walk_expr(&a.value, names, acc); }
+        StmtKind::AugAssign(a) => { walk_expr(&a.target, names, acc); walk_expr(&a.value, names, acc); }
+        StmtKind::VarDecl(v) => { if let Some(e) = &v.initializer { walk_expr(e, names, acc); } }
+        StmtKind::Return(Some(e)) => walk_expr(e, names, acc),
+        StmtKind::If(i) => {
+            walk_expr(&i.condition, names, acc);
+            for s in &i.then_body { walk_stmt(s, names, acc); }
+            for elif in &i.elif_branches {
+                walk_expr(&elif.condition, names, acc);
+                for s in &elif.body { walk_stmt(s, names, acc); }
+            }
+            if let Some(b) = &i.else_body { for s in b { walk_stmt(s, names, acc); } }
+        }
+        StmtKind::For(f) => {
+            walk_expr(&f.iterable, names, acc);
+            for s in &f.body { walk_stmt(s, names, acc); }
+        }
+        StmtKind::While(w) => {
+            walk_expr(&w.condition, names, acc);
+            for s in &w.body { walk_stmt(s, names, acc); }
+        }
+        StmtKind::Match(m) => {
+            walk_expr(&m.value, names, acc);
+            for arm in &m.arms {
+                if let Some(g) = &arm.guard { walk_expr(g, names, acc); }
+                for s in &arm.body { walk_stmt(s, names, acc); }
+            }
+        }
+        StmtKind::Assert { condition, message } => {
+            walk_expr(condition, names, acc);
+            if let Some(m) = message { walk_expr(m, names, acc); }
+        }
+        StmtKind::ChainedAssign { targets, value } => {
+            for t in targets { walk_expr(t, names, acc); }
+            walk_expr(value, names, acc);
+        }
+        _ => {}
+    }
+}
+
+fn walk_expr(expr: &Expr, names: &HashSet<String>, acc: &mut HashMap<String, HashSet<String>>) {
+    match &expr.kind {
+        ExprKind::Attribute(base, field) => {
+            if let ExprKind::Name(n) = &base.kind {
+                if names.contains(n.as_str()) {
+                    acc.entry(n.clone()).or_default().insert(field.value.clone());
+                }
+            }
+            walk_expr(base, names, acc);
+        }
+        ExprKind::Call { callee, args, kwargs } => {
+            walk_expr(callee, names, acc);
+            for a in args { walk_expr(a, names, acc); }
+            for (_, v) in kwargs { walk_expr(v, names, acc); }
+        }
+        ExprKind::BinOp(l, _, r) => { walk_expr(l, names, acc); walk_expr(r, names, acc); }
+        ExprKind::UnaryOp(_, e) | ExprKind::Await(e) => walk_expr(e, names, acc),
+        ExprKind::Ternary { condition, then_expr, else_expr } => {
+            walk_expr(condition, names, acc);
+            walk_expr(then_expr, names, acc);
+            walk_expr(else_expr, names, acc);
+        }
+        ExprKind::Subscript(b, i) => { walk_expr(b, names, acc); walk_expr(i, names, acc); }
+        ExprKind::Array(elems) => { for e in elems { walk_expr(e, names, acc); } }
+        ExprKind::Dict(pairs) => { for (k, v) in pairs { walk_expr(k, names, acc); walk_expr(v, names, acc); } }
+        ExprKind::Slice { object, start, stop } => {
+            walk_expr(object, names, acc);
+            if let Some(s) = start { walk_expr(s, names, acc); }
+            if let Some(s) = stop { walk_expr(s, names, acc); }
+        }
+        ExprKind::Lambda { body, .. } => { for s in body { walk_stmt(s, names, acc); } }
+        _ => {}
+    }
+}
+
+/// Given the set of fields accessed on a variable, guess the Rust type.
+/// `is_3d` is true if the enclosing class extends a 3D node.
+fn infer_vector_type_from_fields(fields: &HashSet<String>, is_3d: bool) -> Option<&'static str> {
+    if fields.contains("w") { return Some("Vector4"); }
+    if fields.contains("z") { return Some("Vector3"); }
+    if fields.iter().any(|f| matches!(f.as_str(), "r" | "g" | "b" | "a")) { return Some("Color"); }
+    if fields.iter().any(|f| matches!(f.as_str(), "x" | "y")) {
+        return Some(if is_3d { "Vector3" } else { "Vector2" });
+    }
+    None
+}
+
 // ── Generator ─────────────────────────────────────────────────────────────────
 
 struct Generator<'a> {
@@ -109,6 +256,18 @@ struct Generator<'a> {
     external_crate_deps: HashSet<(String, String)>,
     /// Signal names declared in the current file — used to detect own-signal awaits.
     signal_names: HashSet<String>,
+    /// Instance field names declared on the class — bare name refs in method bodies
+    /// become `self.field` accesses.
+    class_field_names: HashSet<String>,
+    /// Method names defined on the class — bare call expressions to these become
+    /// `self.method(...)` calls.
+    class_method_names: HashSet<String>,
+    /// Local variable names in the current method scope (parameters + `var` decls).
+    /// Local names shadow class fields and must NOT be prefixed with `self.`.
+    local_names: HashSet<String>,
+    /// Fix C: Godot class names that need explicit `use godot::classes::Xxx;` imports.
+    /// Populated by tracking Class() types not in transpile_names.
+    godot_class_imports: HashSet<String>,
     pub errors: Vec<CodegenError>,
 }
 
@@ -132,6 +291,20 @@ impl<'a> Generator<'a> {
                 }
             })
             .collect();
+        let class_field_names = file.items.iter()
+            .filter_map(|item| {
+                if let Item::ClassVar(v) = item {
+                    if !v.is_static { Some(v.name.value.clone()) } else { None }
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let class_method_names = file.items.iter()
+            .filter_map(|item| {
+                if let Item::Func(f) = item { Some(f.name.value.clone()) } else { None }
+            })
+            .collect();
         Generator {
             type_map,
             api_map,
@@ -141,6 +314,10 @@ impl<'a> Generator<'a> {
             crate_deps: HashSet::new(),
             external_crate_deps: HashSet::new(),
             signal_names,
+            class_field_names,
+            class_method_names,
+            local_names: HashSet::new(),
+            godot_class_imports: HashSet::new(),
             errors: Vec::new(),
         }
     }
@@ -169,6 +346,9 @@ impl<'a> Generator<'a> {
             .as_ref()
             .map(|s| s.value.as_str())
             .unwrap_or("RefCounted");
+
+        // Fix C: track base class for `use godot::classes::` import
+        self.track_godot_class_name(base);
 
         // Partition items
         let mut fields: Vec<&ClassVar> = Vec::new();
@@ -281,6 +461,8 @@ impl<'a> Generator<'a> {
                             Some(InferredType::Class(name)) => name.clone(),
                             _ => f.type_hint.as_ref().map(|t| t.name().to_string()).unwrap_or("Node".to_string()),
                         };
+                        // Fix C: track the onready node type for `use godot::classes::` import
+                        self.track_godot_class_name(&type_name);
                         format!("self.{} = Some(self.base().get_node_as::<{type_name}>(\"{}\"))", f.name.value, path.value)
                     } else {
                         format!("self.{} = None", f.name.value)
@@ -305,11 +487,14 @@ impl<'a> Generator<'a> {
                 .and_then(|f| f.virtual_trait.as_deref())
                 .unwrap_or(&format!("I{base}"))
                 .to_string();
-            out.push_str(&format!("\nimpl {trait_name} for {struct_name} {{\n"));
-            // fn init() — emit when any non-onready field has a default value
-            if fields_with_defaults {
-                let non_onready: Vec<&ClassVar> = fields.iter().filter(|f| !is_onready(*f)).copied().collect();
-                let init_str = self.gen_init(base, &non_onready);
+            // Track the I-trait for `use godot::classes::IXxx;` import
+            self.track_godot_class_name(&trait_name);
+            out.push_str(&format!("\n#[godot_api]\nimpl {trait_name} for {struct_name} {{\n"));
+            // fn init() — always emit; gdext requires explicit init for all registered classes.
+            // Onready fields are included as `None` (they're assigned in fn ready()).
+            {
+                let all_fields: Vec<&ClassVar> = fields.iter().copied().collect();
+                let init_str = self.gen_init(base, &all_fields);
                 out.push_str(&init_str);
             }
             // Synthesize ready() if there are onready stmts but no existing _ready
@@ -347,8 +532,12 @@ impl<'a> Generator<'a> {
             .collect();
 
         // ── Godot API impl (signals + public methods + consts + property accessors) ─
+        // ── Single #[godot_api] impl block (signals + public + private + consts) ─
+        // Fix D: all non-virtual methods that Godot may see must be in one
+        // #[godot_api] block — gdext forbids multiple #[godot_api] impls per type.
         let has_godot_api = !signals.is_empty() || !public_methods.is_empty()
-            || !consts.is_empty() || !property_method_strs.is_empty();
+            || !consts.is_empty() || !property_method_strs.is_empty()
+            || !private_methods.is_empty();
         if has_godot_api {
             out.push_str(&format!("\n#[godot_api]\nimpl {struct_name} {{\n"));
             for signal in &signals {
@@ -368,12 +557,6 @@ impl<'a> Generator<'a> {
             for pm in &property_method_strs {
                 out.push_str(pm);
             }
-            out.push_str("}\n");
-        }
-
-        // ── Plain impl (private non-virtual methods) ───────────────────────────
-        if !private_methods.is_empty() {
-            out.push_str(&format!("\nimpl {struct_name} {{\n"));
             let priv_strs: Vec<String> = private_methods
                 .iter()
                 .map(|f| self.gen_private_method(f))
@@ -388,6 +571,13 @@ impl<'a> Generator<'a> {
         for ic in &inner_classes {
             let ic_code = self.gen_inner_class(ic);
             out.push_str(&ic_code);
+        }
+
+        // Fix C: emit `use godot::classes::Xxx;` for all tracked non-prelude Godot classes.
+        let mut godot_imports: Vec<String> = self.godot_class_imports.iter().cloned().collect();
+        godot_imports.sort();
+        for class in &godot_imports {
+            self.add_import(format!("use godot::classes::{class};"));
         }
 
         GeneratedSource {
@@ -413,15 +603,13 @@ impl<'a> Generator<'a> {
             }
         };
 
-        // crate_deps: track user-class field types that are in the transpile set
-        if let InferredType::Class(name) = &inferred_type {
-            if self.transpile_names.contains(name) {
-                self.crate_deps.insert(name.clone());
-            }
-        }
+        // Track class field types: crate_deps for user classes, godot_class_imports for others
+        self.track_class_dep(&inferred_type);
 
         let is_onready = field.annotations.iter().any(|a| matches!(a, Annotation::OnReady));
         let rust_type_raw = self.type_map.map_type(&inferred_type);
+        // @onready Gd<T>: TypeInferrer doesn't wrap these in Optional, so we wrap here.
+        // @export Gd<T>: TypeInferrer already wraps as Optional(Class(T)) → map_type gives Option<Gd<T>>.
         let rust_type = if is_onready {
             format!("Option<{rust_type_raw}>")
         } else {
@@ -537,12 +725,28 @@ impl<'a> Generator<'a> {
     fn gen_init(&mut self, base: &str, fields: &[&ClassVar]) -> String {
         let mut out = format!("    fn init(base: Base<{base}>) -> Self {{\n        Self {{\n            base,\n");
         for field in fields {
-            let value = match &field.default_value {
-                Some(e) => {
-                    let e = e.clone();
-                    self.gen_expr(&e)
+            let value = if is_onready(field) {
+                // @onready fields start as None in init; they're assigned in fn ready()
+                "None".to_string()
+            } else {
+                match &field.default_value {
+                    Some(e) => {
+                        let e = e.clone();
+                        self.gen_expr(&e)
+                    }
+                    None => {
+                        // Gd<T> fields don't implement Default; use T::new_gd() instead.
+                        // Optional(Class(T)) means @export or null-default — init as None.
+                        match field.inferred_type.as_ref() {
+                            Some(InferredType::Class(class_name)) => {
+                                self.track_godot_class_name(class_name);
+                                format!("{class_name}::new_gd()")
+                            }
+                            Some(InferredType::Optional(_)) => "None".to_string(),
+                            _ => "Default::default()".to_string(),
+                        }
+                    }
                 }
-                None => "Default::default()".to_string(),
             };
             out.push_str(&format!("            {}: {value},\n", field.name.value));
         }
@@ -570,12 +774,7 @@ impl<'a> Generator<'a> {
             .collect::<Vec<_>>()
             .join(", ");
 
-        let param_str = if params.is_empty() {
-            String::new()
-        } else {
-            format!(", {params}")
-        };
-        format!("    #[signal]\n    fn {name}(&mut self{param_str});\n")
+        format!("    #[signal]\n    fn {name}({params});\n")
     }
 
     // ── Method codegen ─────────────────────────────────────────────────────────
@@ -616,7 +815,31 @@ impl<'a> Generator<'a> {
         if func.body.is_empty() {
             return "{}".to_string();
         }
+        // Save outer scope; add parameters to local scope so they shadow class fields.
+        let saved_locals = std::mem::take(&mut self.local_names);
+        for p in &func.params {
+            self.local_names.insert(p.name.value.clone());
+        }
         let mut body = String::from("{\n");
+        // Emit shadow casts for untyped (Variant) params that are accessed as vector types.
+        let variant_params: HashSet<String> = func.params.iter()
+            .filter(|p| matches!(
+                p.inferred_type.as_ref().unwrap_or(&InferredType::Variant),
+                InferredType::Variant
+            ) && p.type_hint.is_none())
+            .map(|p| p.name.value.clone())
+            .collect();
+        if !variant_params.is_empty() {
+            let is_3d = matches!(&self.self_class, Some(InferredType::Class(c)) if c.ends_with("3D"));
+            let field_uses = collect_field_accesses(&func.body, &variant_params);
+            let mut sorted_params: Vec<&String> = field_uses.keys().collect();
+            sorted_params.sort();
+            for param in sorted_params {
+                if let Some(rust_type) = infer_vector_type_from_fields(&field_uses[param], is_3d) {
+                    body.push_str(&format!("        let {param} = {param}.to::<{rust_type}>();\n"));
+                }
+            }
+        }
         for stmt in &func.body {
             let s = self.gen_stmt(stmt);
             if !s.is_empty() {
@@ -624,12 +847,57 @@ impl<'a> Generator<'a> {
             }
         }
         body.push_str("    }");
+        self.local_names = saved_locals;
         body
+    }
+
+    /// Generate the parameter list for a virtual (I-trait) method, overriding
+    /// inferred `Variant` types with the known gdext trait signatures.
+    /// Overrides are positional (by index) because GDScript may prefix names with `_`.
+    fn virtual_method_params(&mut self, func: &Func) -> String {
+        // Known gdext I-trait method signatures: (method_name_no_underscore, [rust_type_per_param])
+        let overrides: &[(&str, &[&str])] = &[
+            ("process",             &["f64"]),
+            ("physics_process",     &["f64"]),
+            ("input",               &["Gd<InputEvent>"]),
+            ("unhandled_input",     &["Gd<InputEvent>"]),
+            ("unhandled_key_input", &["Gd<InputEvent>"]),
+        ];
+        let method_key = func.name.value.trim_start_matches('_');
+        let forced_types: &[&str] = overrides
+            .iter()
+            .find(|(m, _)| *m == method_key)
+            .map(|(_, types)| *types)
+            .unwrap_or(&[]);
+
+        let mut parts = vec!["&mut self".to_string()];
+        for (idx, p) in func.params.iter().enumerate() {
+            // Apply positional override if present
+            if let Some(&forced_type) = forced_types.get(idx) {
+                if forced_type.contains("InputEvent") {
+                    self.track_godot_class_name("InputEvent");
+                }
+                parts.push(format!("{}: {}", p.name.value, forced_type));
+                continue;
+            }
+            let rust_type = match &p.inferred_type {
+                Some(t) => {
+                    self.track_class_dep(t);
+                    self.type_map.map_type(t)
+                }
+                None => match &p.type_hint {
+                    Some(th) => self.map_type_name(th.name()),
+                    None => "Variant".to_string(),
+                },
+            };
+            parts.push(format!("{}: {}", p.name.value, rust_type));
+        }
+        parts.join(", ")
     }
 
     fn gen_virtual_method(&mut self, func: &Func) -> String {
         let name = func.name.value.trim_start_matches('_');
-        let params = self.method_params(func, true);
+        let params = self.virtual_method_params(func);
         let ret = self.method_return(func);
         let body = self.method_body(func);
         let mut out = String::new();
@@ -648,7 +916,7 @@ impl<'a> Generator<'a> {
 
     fn gen_virtual_method_with_prepend(&mut self, func: &Func, prepend: &[String]) -> String {
         let name = func.name.value.trim_start_matches('_');
-        let params = self.method_params(func, true);
+        let params = self.virtual_method_params(func);
         let ret = self.method_return(func);
         let mut out = String::new();
         if func.is_coroutine {
@@ -659,6 +927,10 @@ impl<'a> Generator<'a> {
                     span: func.span.clone(),
                 });
             }
+        }
+        let saved_locals = std::mem::take(&mut self.local_names);
+        for p in &func.params {
+            self.local_names.insert(p.name.value.clone());
         }
         let mut body = String::from("{\n");
         for stmt in prepend {
@@ -671,6 +943,7 @@ impl<'a> Generator<'a> {
             }
         }
         body.push_str("    }");
+        self.local_names = saved_locals;
         out.push_str(&format!("    fn {name}({params}){ret} {body}\n"));
         out
     }
@@ -744,14 +1017,114 @@ impl<'a> Generator<'a> {
             StmtKind::Return(Some(e)) => format!("return {}", self.gen_expr(e)),
             StmtKind::ExprStmt(e) => self.gen_expr(e),
             StmtKind::VarDecl(vd) => {
+                // Register local variable so it shadows any same-named class field.
+                self.local_names.insert(vd.name.value.clone());
+                // Track Godot class names referenced in type annotations.
+                if let Some(ty) = &vd.inferred_type {
+                    self.track_class_dep(ty);
+                }
                 let init = vd
                     .initializer
                     .as_ref()
                     .map(|e| format!(" = {}", self.gen_expr(e)))
                     .unwrap_or_default();
-                format!("let {}{}", vd.name.value, init)
+                // GDScript locals are always mutable; emit `let mut` unconditionally.
+                format!("let mut {}{}", vd.name.value, init)
             }
             StmtKind::Assign(a) => {
+                // Inherited base-class property assignment → setter call
+                if let ExprKind::Name(n) = &a.target.kind {
+                    if !self.class_field_names.contains(n.as_str())
+                        && !self.local_names.contains(n.as_str())
+                    {
+                        if let Some(setter) = inherited_property_setter(n.as_str()) {
+                            let val = self.gen_expr(&a.value);
+                            // For string setters (e.g. set_text): the value may be a
+                            // Rust `String` (from format!) while set_text takes
+                            // `impl AsArg<GString>`. Use a block to pre-compute the
+                            // string, then pass `.as_str()` so `&str: AsArg<GString>` applies.
+                            // This also avoids the self-borrow conflict (self.field read
+                            // inside self.base_mut() call chain).
+                            let needs_str_block = matches!(setter, "set_text");
+                            if needs_str_block {
+                                return format!(
+                                    "{{ let _t = {val}; self.base_mut().{setter}(_t.as_str()) }}"
+                                );
+                            }
+                            // If the value borrows self.base(), extract to a temp to avoid
+                            // self-borrow conflict with self.base_mut().
+                            if val.contains("self.base()") {
+                                return format!("{{ let _t = {val}; self.base_mut().{setter}(_t) }}");
+                            }
+                            return format!("self.base_mut().{setter}({val})");
+                        }
+                    }
+                }
+                // SceneTree property assignment: get_tree().paused = v → .set_paused(v)
+                // Also handles variables typed as Gd<SceneTree>: tree.paused = v
+                if let ExprKind::Attribute(recv, field) = &a.target.kind {
+                    let recv_is_scene_tree = is_get_tree_call(recv)
+                        || matches!(recv.inferred_type.as_ref(), Some(InferredType::Class(c)) if c == "SceneTree");
+                    if recv_is_scene_tree && field.value == "paused" {
+                        let recv_str = self.gen_expr(recv);
+                        let val = self.gen_expr(&a.value);
+                        return format!("{recv_str}.set_pause({val})");
+                    }
+                }
+                // Inherited property component assignment: `velocity.x = expr` →
+                // `{ let mut _v = self.base().get_velocity(); _v.x = expr as f32; self.base_mut().set_velocity(_v) }`
+                if let ExprKind::Attribute(base_expr, field) = &a.target.kind {
+                    if let ExprKind::Name(prop_name) = &base_expr.kind {
+                        if !self.class_field_names.contains(prop_name.as_str())
+                            && !self.local_names.contains(prop_name.as_str())
+                        {
+                            if let (Some(getter), Some(setter)) = (
+                                inherited_property_getter(prop_name.as_str()),
+                                inherited_property_setter(prop_name.as_str()),
+                            ) {
+                                let val = self.gen_expr(&a.value);
+                                let field_name = &field.value;
+                                let float_field = matches!(
+                                    field_name.as_str(), "x" | "y" | "z" | "w" | "r" | "g" | "b" | "a"
+                                );
+                                let rhs = if float_field { format!("({val}) as f32") } else { val };
+                                return format!(
+                                    "{{ let mut _v = self.base().{getter}; _v.{field_name} = {rhs}; self.base_mut().{setter}(_v) }}"
+                                );
+                            }
+                        }
+                    }
+                }
+                // Gd<T> property assignment on known Godot classes: use setter method convention.
+                // e.g. `gd_node.sky_mode = v` → `gd_node.set_sky_mode(v)`
+                if let ExprKind::Attribute(recv, field) = &a.target.kind {
+                    if let Some(recv_type @ InferredType::Class(class_name)) = &recv.inferred_type {
+                        if !self.transpile_names.contains(class_name.as_str()) {
+                            let recv_str = self.gen_expr(recv);
+                            let val_raw = self.gen_expr(&a.value);
+                            // Godot numeric properties often use f32 in gdext; coerce Int and Float.
+                            // Wrap in parens to avoid operator-precedence issues with `as`.
+                            let val = match a.value.inferred_type.as_ref() {
+                                Some(InferredType::Int) | Some(InferredType::Float) => {
+                                    format!("({val_raw}) as f32")
+                                }
+                                _ => val_raw,
+                            };
+                            // Allow backend to override specific properties (e.g. Light3D.light_energy).
+                            if let Some(overridden) = self.api_map.map_property_setter(
+                                recv_type, &field.value, &recv_str, &val,
+                            ) {
+                                // The backend mapping may need a module import (e.g. light_3d).
+                                if overridden.contains("light_3d::") {
+                                    self.add_import("use godot::classes::light_3d;".to_string());
+                                }
+                                return overridden;
+                            }
+                            let setter = property_setter_method(&field.value);
+                            return format!("{recv_str}.{setter}({val})");
+                        }
+                    }
+                }
                 format!("{} = {}", self.gen_expr(&a.target), self.gen_expr(&a.value))
             }
             StmtKind::ChainedAssign { targets, value } => {
@@ -765,19 +1138,91 @@ impl<'a> Generator<'a> {
                 parts.join("; ")
             }
             StmtKind::AugAssign(a) => {
-                let op = match a.op {
-                    AugAssignOp::Add => "+=",
-                    AugAssignOp::Sub => "-=",
-                    AugAssignOp::Mul => "*=",
-                    AugAssignOp::Div => "/=",
-                    AugAssignOp::Mod => "%=",
-                    AugAssignOp::BitAnd => "&=",
-                    AugAssignOp::BitOr => "|=",
-                    AugAssignOp::BitXor => "^=",
-                    AugAssignOp::Shl => "<<=",
-                    AugAssignOp::Shr => ">>=",
+                let bin_op = match a.op {
+                    AugAssignOp::Add => "+",
+                    AugAssignOp::Sub => "-",
+                    AugAssignOp::Mul => "*",
+                    AugAssignOp::Div => "/",
+                    AugAssignOp::Mod => "%",
+                    AugAssignOp::BitAnd => "&",
+                    AugAssignOp::BitOr => "|",
+                    AugAssignOp::BitXor => "^",
+                    AugAssignOp::Shl => "<<",
+                    AugAssignOp::Shr => ">>",
                 };
-                format!("{} {op} {}", self.gen_expr(&a.target), self.gen_expr(&a.value))
+                // Inherited base-class property: `prop OP= val` →
+                // `self.base_mut().set_prop(self.base().get_prop() OP val)`
+                if let ExprKind::Name(n) = &a.target.kind {
+                    if !self.class_field_names.contains(n.as_str())
+                        && !self.local_names.contains(n.as_str())
+                    {
+                        if let (Some(getter), Some(setter)) = (
+                            inherited_property_getter(n.as_str()),
+                            inherited_property_setter(n.as_str()),
+                        ) {
+                            let val = self.gen_expr(&a.value);
+                            return format!(
+                                "self.base_mut().{setter}(self.base().{getter} {bin_op} {val})"
+                            );
+                        }
+                    }
+                }
+                // Inherited property component: `velocity.y += expr` →
+                // `{ let mut _v = self.base().get_velocity(); _v.y += expr as f32; self.base_mut().set_velocity(_v) }`
+                if let ExprKind::Attribute(base_expr, field) = &a.target.kind {
+                    if let ExprKind::Name(prop_name) = &base_expr.kind {
+                        if !self.class_field_names.contains(prop_name.as_str())
+                            && !self.local_names.contains(prop_name.as_str())
+                        {
+                            if let (Some(getter), Some(setter)) = (
+                                inherited_property_getter(prop_name.as_str()),
+                                inherited_property_setter(prop_name.as_str()),
+                            ) {
+                                let val = self.gen_expr(&a.value);
+                                let field_name = &field.value;
+                                let float_field = matches!(
+                                    field_name.as_str(), "x" | "y" | "z" | "w" | "r" | "g" | "b" | "a"
+                                );
+                                let rhs = if float_field {
+                                    // Integer literal: append `.0`; otherwise cast to f32
+                                    if matches!(a.value.kind, ExprKind::IntLit(_)) {
+                                        format!("{val}.0")
+                                    } else {
+                                        format!("({val}) as f32")
+                                    }
+                                } else {
+                                    val
+                                };
+                                return format!(
+                                    "{{ let mut _v = self.base().{getter}; _v.{field_name} {bin_op}= {rhs}; self.base_mut().{setter}(_v) }}"
+                                );
+                            }
+                        }
+                    }
+                }
+                let aug_op = format!("{bin_op}=");
+                let target_str = self.gen_expr(&a.target);
+                let mut val_str = self.gen_expr(&a.value);
+                // Coerce integer literals to float when target is a vector/color component
+                // (e.g. `direction.x += 1` where direction.x: f32 needs `1.0`).
+                let target_is_float_field = if let ExprKind::Attribute(_, field) = &a.target.kind {
+                    matches!(field.value.as_str(), "x" | "y" | "z" | "w" | "r" | "g" | "b" | "a")
+                } else {
+                    false
+                };
+                let value_is_int = matches!(
+                    a.value.inferred_type,
+                    Some(InferredType::Int)
+                );
+                if target_is_float_field && value_is_int {
+                    // Integer literal → append `.0` suffix; expression → cast with `as f32`
+                    if matches!(a.value.kind, ExprKind::IntLit(_)) {
+                        val_str = format!("{val_str}.0");
+                    } else {
+                        val_str = format!("({val_str}) as f32");
+                    }
+                }
+                format!("{target_str} {aug_op} {val_str}")
             }
             StmtKind::If(if_stmt) => {
                 let cond = self.gen_expr(&if_stmt.condition);
@@ -801,6 +1246,7 @@ impl<'a> Generator<'a> {
             StmtKind::For(for_stmt) => {
                 let iter = self.gen_expr(&for_stmt.iterable);
                 let var = for_stmt.variable.value.clone();
+                self.local_names.insert(var.clone());
                 let body_stmts: Vec<Stmt> = for_stmt.body.clone();
                 let body_block = self.gen_body(&body_stmts);
                 format!("for {var} in {iter} {body_block}")
@@ -837,13 +1283,52 @@ impl<'a> Generator<'a> {
 
     // ── Helpers ────────────────────────────────────────────────────────────────
 
-    /// Track a user-class type as a crate dependency if it's in the transpile set.
+    /// Track a user-class type as a crate dependency if it's in the transpile set,
+    /// or as a Godot class import otherwise.
     fn track_class_dep(&mut self, ty: &InferredType) {
-        if let InferredType::Class(name) = ty {
-            if self.transpile_names.contains(name) {
-                self.crate_deps.insert(name.clone());
-            }
+        let name = match ty {
+            InferredType::Class(n) => n,
+            InferredType::Optional(inner) => match inner.as_ref() {
+                InferredType::Class(n) => n,
+                _ => return,
+            },
+            _ => return,
+        };
+        if self.transpile_names.contains(name.as_str()) {
+            self.crate_deps.insert(name.clone());
+        } else if self.api_map.is_godot_builtin_class(name) {
+            self.track_godot_class_name(name);
         }
+        // else: unknown user class not in current compilation — no import emitted
+    }
+
+    /// Track a Godot class name (as raw string) for `use godot::classes::Xxx;`.
+    /// No-op if the name is empty, is a user transpile target, or is already
+    /// re-exported by `godot::prelude::*`.
+    fn track_godot_class_name(&mut self, name: &str) {
+        // Classes, I-traits, and math/built-in types re-exported by `godot::prelude::*`.
+        // These do NOT need `use godot::classes::Xxx;`.
+        const PRELUDE_CLASSES: &[&str] = &[
+            // Node types
+            "Node", "Node2D", "Node3D", "Object", "RefCounted",
+            "INode", "INode2D", "INode3D", "IObject", "IRefCounted",
+            // Math/built-in types (in godot::prelude::* directly)
+            "Vector2", "Vector2i", "Vector3", "Vector3i", "Vector4", "Vector4i",
+            "Color", "Rect2", "Rect2i", "Transform2D", "Transform3D",
+            "Basis", "Quaternion", "Plane", "Aabb", "Projection",
+            "GString", "StringName", "NodePath", "Rid", "Callable", "Signal",
+            "Dictionary", "Array", "VariantArray", "Variant",
+            "PackedByteArray", "PackedFloat32Array", "PackedFloat64Array",
+            "PackedInt32Array", "PackedInt64Array", "PackedStringArray",
+            "PackedVector2Array", "PackedVector3Array", "PackedColorArray",
+        ];
+        if name.is_empty()
+            || self.transpile_names.contains(name)
+            || PRELUDE_CLASSES.contains(&name)
+        {
+            return;
+        }
+        self.godot_class_imports.insert(name.to_string());
     }
 
     /// Emit a sequence of statements as an inline block `{ s1; s2; ... }`.
@@ -859,7 +1344,7 @@ impl<'a> Generator<'a> {
         if parts.is_empty() {
             "{}".to_string()
         } else {
-            format!("{{ {} }}", parts.join("; "))
+            format!("{{ {}; }}", parts.join("; "))
         }
     }
 
@@ -895,10 +1380,75 @@ impl<'a> Generator<'a> {
             ExprKind::NodePathLit(s) => format!("NodePath::from(\"{s}\")"),
             ExprKind::BoolLit(b) => b.to_string(),
             ExprKind::Null => "None".to_string(),
-            ExprKind::Name(n) => n.clone(),
+            ExprKind::Name(n) => {
+                // GDScript global constants → Rust equivalents
+                match n.as_str() {
+                    "PI"  => return "std::f64::consts::PI".to_string(),
+                    "TAU" => return "std::f64::consts::TAU".to_string(),
+                    "INF" => return "f64::INFINITY".to_string(),
+                    "NAN" => return "f64::NAN".to_string(),
+                    _ => {}
+                }
+                // Bare class field references become `self.field`
+                // unless shadowed by a local variable or parameter.
+                if self.class_field_names.contains(n.as_str())
+                    && !self.local_names.contains(n.as_str())
+                {
+                    format!("self.{n}")
+                } else if !self.local_names.contains(n.as_str())
+                    && !self.class_field_names.contains(n.as_str())
+                {
+                    // Inherited base-class property read → self.base().getter()
+                    if let Some(getter) = inherited_property_getter(n.as_str()) {
+                        return format!("self.base().{getter}");
+                    }
+                    n.clone()
+                } else {
+                    n.clone()
+                }
+            }
             ExprKind::SelfExpr => "self".to_string(),
             ExprKind::SuperExpr => "self.base()".to_string(),
             ExprKind::Attribute(obj, field) => {
+                // Type-name receiver uses `::` (e.g. Vector3::ZERO)
+                // For class enum constants (e.g. DisplayServer.WINDOW_MODE_FULLSCREEN),
+                // the expression is typed as Enum { class, name } → use module path.
+                if let ExprKind::Name(class_name) = &obj.kind {
+                    if class_name.chars().next().map_or(false, |c| c.is_uppercase()) {
+                        // Check if this attribute expression is a class enum constant
+                        if let Some(InferredType::Enum { class: Some(_), name: enum_name }) = &expr.inferred_type {
+                            // Import the snake_case module for the class
+                            let snake_class = to_snake_case(class_name);
+                            self.add_import(format!("use godot::classes::{snake_class};"));
+                            let enum_name = enum_name.clone();
+                            let variant = strip_enum_prefix(&enum_name, &field.value);
+                            return format!("{snake_class}::{enum_name}::{variant}");
+                        }
+                        self.track_godot_class_name(class_name);
+                        let class_name = class_name.clone();
+                        return format!("{class_name}::{}", field.value);
+                    }
+                }
+                // SceneTree property read: get_tree().paused → .is_paused()
+                let obj_is_scene_tree = is_get_tree_call(obj)
+                    || matches!(obj.inferred_type.as_ref(), Some(InferredType::Class(c)) if c == "SceneTree");
+                if obj_is_scene_tree {
+                    let obj_str = self.gen_expr(obj);
+                    match field.value.as_str() {
+                        "paused" => return format!("{obj_str}.is_paused()"),
+                        "root"   => return format!("{obj_str}.get_root().unwrap()"),
+                        _ => {}
+                    }
+                }
+                // Gd<T> property access on known Godot classes: use getter method convention.
+                // Skip user classes (in transpile_names) and math/primitive types (use InferredType variants).
+                if let Some(InferredType::Class(class_name)) = &obj.inferred_type {
+                    if !self.transpile_names.contains(class_name.as_str()) {
+                        let obj_str = self.gen_expr(obj);
+                        let getter = property_getter_method(&field.value);
+                        return format!("{obj_str}.{getter}");
+                    }
+                }
                 let obj_str = self.gen_expr(obj);
                 format!("{obj_str}.{}", field.value)
             }
@@ -909,7 +1459,15 @@ impl<'a> Generator<'a> {
             }
             ExprKind::Call { callee, args, .. } => {
                 // Generate arg expressions up-front
-                let arg_exprs: Vec<String> = args.iter().map(|a| self.gen_expr(a)).collect();
+                let arg_exprs: Vec<String> = args.iter().map(|a| {
+                    let s = self.gen_expr(a);
+                    // NodePath must be passed by reference (AsArg<NodePath> is ByRef in gdext)
+                    if matches!(a.inferred_type.as_ref(), Some(InferredType::NodePath)) {
+                        format!("&{s}")
+                    } else {
+                        s
+                    }
+                }).collect();
                 let arg_types: Vec<InferredType> = args
                     .iter()
                     .map(|a| a.inferred_type.clone().unwrap_or(InferredType::Variant))
@@ -918,6 +1476,16 @@ impl<'a> Generator<'a> {
                 match &callee.kind {
                     ExprKind::Name(name) => {
                         let name = name.clone();
+                        // 0. get_node / get_node_or_null — use inferred type for the generic param.
+                        if (name == "get_node" || name == "get_node_or_null") && !arg_exprs.is_empty() {
+                            if let Some(InferredType::Class(c)) = expr.inferred_type.as_ref() {
+                                if c != "Node" {
+                                    self.track_godot_class_name(c);
+                                    let class_name = c.clone();
+                                    return format!("self.base().get_node_as::<{class_name}>({})", arg_exprs[0]);
+                                }
+                            }
+                        }
                         // 1. Try free call
                         if let Some(mapped) =
                             self.api_map.map_free_call(&name, &arg_types)
@@ -941,7 +1509,13 @@ impl<'a> Generator<'a> {
                                 return substitute_args(&mapped.expression, &arg_exprs);
                             }
                         }
-                        // 3. Emit verbatim
+                        // 3. Own-class method call — bare name → self.method(args)
+                        if self.class_method_names.contains(&name)
+                            && !self.local_names.contains(&name)
+                        {
+                            return format!("self.{name}({})", arg_exprs.join(", "));
+                        }
+                        // 4. Emit verbatim
                         format!("{name}({})", arg_exprs.join(", "))
                     }
                     ExprKind::Attribute(receiver, method) => {
@@ -951,25 +1525,96 @@ impl<'a> Generator<'a> {
                             return format!("self.base_mut().{}({})", method_name, arg_exprs.join(", "));
                         }
 
-                        let receiver_str = self.gen_expr(receiver);
+                        // signal.emit(args...) → self.emit_signal("name", &[...])
+                        if method.value == "emit" {
+                            if let ExprKind::Name(sig_name) = &receiver.kind {
+                                if self.signal_names.contains(sig_name.as_str()) {
+                                    let sig_name = sig_name.clone();
+                                    let variant_args: Vec<String> = arg_exprs.iter()
+                                        .map(|a| format!("{a}.to_variant()"))
+                                        .collect();
+                                    return format!(
+                                        "self.base_mut().emit_signal(&StringName::from(\"{sig_name}\"), &[{}])",
+                                        variant_args.join(", ")
+                                    );
+                                }
+                            }
+                        }
+
+                        // Type-name receiver — try api_map first, then use `::` separator.
+                        if let ExprKind::Name(rn) = &receiver.kind {
+                            if rn.chars().next().map_or(false, |c| c.is_uppercase()) {
+                                self.track_godot_class_name(rn);
+                                let rn = rn.clone();
+                                let method_name = method.value.clone();
+                                let receiver_type = receiver
+                                    .inferred_type
+                                    .clone()
+                                    .unwrap_or(InferredType::Variant);
+                                if let Some(mapped) = self.api_map.map_method_call(
+                                    &receiver_type,
+                                    &method_name,
+                                    &arg_types,
+                                ) {
+                                    let imports = mapped.required_imports.clone();
+                                    for imp in imports {
+                                        self.add_import(imp);
+                                    }
+                                    return substitute_args_with_self(&mapped.expression, &rn, &arg_exprs);
+                                }
+                                return format!("{rn}::{method_name}({})", arg_exprs.join(", "));
+                            }
+                        }
+
+                        let raw_receiver_str = self.gen_expr(receiver);
                         let method_name = method.value.clone();
                         let receiver_type = receiver
                             .inferred_type
                             .clone()
                             .unwrap_or(InferredType::Variant);
+                        // Optional receivers: unwrap before calling (e.g. get_root().method()).
+                        // Use .clone().unwrap() for Optional(Class(_)) to avoid "cannot move
+                        // out of struct field" errors when the receiver is a named field.
+                        let receiver_str = match &receiver_type {
+                            InferredType::Optional(inner)
+                                if matches!(inner.as_ref(), InferredType::Class(_)) =>
+                            {
+                                format!("{raw_receiver_str}.clone().unwrap()")
+                            }
+                            InferredType::Optional(_) => {
+                                format!("{raw_receiver_str}.unwrap()")
+                            }
+                            _ => raw_receiver_str,
+                        };
+                        // When unwrapped, use the inner type for api_map lookup
+                        let effective_receiver_type = match &receiver_type {
+                            InferredType::Optional(inner) => *inner.clone(),
+                            other => other.clone(),
+                        };
 
                         if let Some(mapped) = self.api_map.map_method_call(
-                            &receiver_type,
+                            &effective_receiver_type,
                             &method_name,
                             &arg_types,
                         ) {
-                            let imports = mapped.required_imports.clone();
-                            for imp in imports {
-                                self.add_import(imp);
+                            // Skip expressions that hard-code `self.base…` — those are
+                            // designed for bare (implicit-self) calls and would silently
+                            // discard the explicit receiver.
+                            let uses_literal_self_base = mapped.expression.contains("self.base")
+                                && !mapped.expression.contains("{self}");
+                            if !uses_literal_self_base {
+                                let imports = mapped.required_imports.clone();
+                                for imp in imports {
+                                    self.add_import(imp);
+                                }
+                                return substitute_args_with_self(&mapped.expression, &receiver_str, &arg_exprs);
                             }
-                            return substitute_args_with_self(&mapped.expression, &receiver_str, &arg_exprs);
                         }
-                        format!("{receiver_str}.{method_name}({})", arg_exprs.join(", "))
+                        // StringName args must be passed by ref at call sites not covered by the api_map
+                        let final_args: Vec<String> = arg_exprs.iter().zip(arg_types.iter())
+                            .map(|(e, t)| if matches!(t, InferredType::StringName) { format!("&{e}") } else { e.clone() })
+                            .collect();
+                        format!("{receiver_str}.{method_name}({})", final_args.join(", "))
                     }
                     _ => {
                         let callee_str = self.gen_expr(callee);
@@ -1000,6 +1645,42 @@ impl<'a> Generator<'a> {
                 }
                 let l = self.gen_expr(lhs);
                 let r = self.gen_expr(rhs);
+                // Coerce Float/Int mixed arithmetic: both sides cast to f64 to avoid
+                // Rust's strict type rules (f32*i64, i64*f64, f64/{integer} etc.).
+                // Also coerce Float * Variant when the Variant is actually a float at runtime
+                // (e.g. vector component read through an unresolved method chain).
+                let (l, r) = match op {
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => {
+                        let l_float = matches!(lhs_type, InferredType::Float);
+                        let r_float = matches!(rhs_type, InferredType::Float);
+                        let l_int   = matches!(lhs_type, InferredType::Int);
+                        let r_int   = matches!(rhs_type, InferredType::Int);
+                        let l_var   = matches!(lhs_type, InferredType::Variant);
+                        let r_var   = matches!(rhs_type, InferredType::Variant);
+                        let l_vec = matches!(lhs_type,
+                            InferredType::Vector2 | InferredType::Vector3 | InferredType::Vector4 |
+                            InferredType::Vector2i | InferredType::Vector3i | InferredType::Vector4i);
+                        let r_vec = matches!(rhs_type,
+                            InferredType::Vector2 | InferredType::Vector3 | InferredType::Vector4 |
+                            InferredType::Vector2i | InferredType::Vector3i | InferredType::Vector4i);
+                        if (l_float && r_int) || (l_int && r_float) {
+                            (format!("({l}) as f64"), format!("({r}) as f64"))
+                        } else if l_float && r_var {
+                            // Float op Variant: normalize both to f64 (Variant is likely f32)
+                            (format!("({l}) as f64"), format!("({r}) as f64"))
+                        } else if l_var && r_float {
+                            (format!("({l}) as f64"), format!("({r}) as f64"))
+                        } else if l_vec && r_float {
+                            // Vector * f64 → cast f64 to f32 (gdext vectors use f32 scalar)
+                            (l, format!("({r}) as f32"))
+                        } else if l_float && r_vec {
+                            (format!("({l}) as f32"), r)
+                        } else {
+                            (l, r)
+                        }
+                    }
+                    _ => (l, r),
+                };
                 match op {
                     BinOp::Add => format!("{l} + {r}"),
                     BinOp::Sub => format!("{l} - {r}"),
@@ -1144,23 +1825,41 @@ impl<'a> Generator<'a> {
                 format!("{obj_str}[{range}]")
             }
             ExprKind::GetNode(path) => {
-                // Treat as implicit self.base().get_node_as::<Node>("path")
-                let path_arg = format!("\"{}\"", path.value);
-                let self_type = InferredType::Class("Node".to_string());
-                if let Some(mapped) =
-                    self.api_map.map_method_call(&self_type, "get_node", &[])
-                {
-                    let imports = mapped.required_imports.clone();
-                    for imp in imports {
-                        self.add_import(imp);
+                // Use the inferred type for the generic parameter when more specific than Node.
+                let class_name = match expr.inferred_type.as_ref() {
+                    Some(InferredType::Class(c)) if c != "Node" => {
+                        self.track_godot_class_name(c);
+                        c.clone()
                     }
-                    substitute_args(&mapped.expression, &[path_arg])
+                    _ => "Node".to_string(),
+                };
+                let path_arg = format!("\"{}\"", path.value);
+                if class_name == "Node" {
+                    let self_type = InferredType::Class("Node".to_string());
+                    if let Some(mapped) =
+                        self.api_map.map_method_call(&self_type, "get_node", &[])
+                    {
+                        let imports = mapped.required_imports.clone();
+                        for imp in imports {
+                            self.add_import(imp);
+                        }
+                        substitute_args(&mapped.expression, &[path_arg])
+                    } else {
+                        format!("self.base().get_node_as::<Node>({path_arg})")
+                    }
                 } else {
-                    format!("self.base().get_node_as::<Node>(\"{}\")", path.value)
+                    format!("self.base().get_node_as::<{class_name}>({path_arg})")
                 }
             }
             ExprKind::UniqueNode(path) => {
-                format!("self.base().get_node_as::<Node>(\"%{}\")", path.value)
+                let class_name = match expr.inferred_type.as_ref() {
+                    Some(InferredType::Class(c)) if c != "Node" => {
+                        self.track_godot_class_name(c);
+                        c.clone()
+                    }
+                    _ => "Node".to_string(),
+                };
+                format!("self.base().get_node_as::<{class_name}>(\"%{}\")", path.value)
             }
         }
     }
@@ -1315,7 +2014,7 @@ impl<'a> Generator<'a> {
                 .and_then(|f| f.virtual_trait.as_deref())
                 .unwrap_or(&default_trait)
                 .to_string();
-            out.push_str(&format!("\nimpl {trait_name} for {name} {{\n"));
+            out.push_str(&format!("\n#[godot_api]\nimpl {trait_name} for {name} {{\n"));
             let method_strs: Vec<String> = virtual_methods.iter()
                 .map(|f| self.gen_virtual_method(f))
                 .collect();
@@ -1444,4 +2143,74 @@ fn substitute_args_with_self(template: &str, self_expr: &str, args: &[String]) -
         result = result.replace(&format!("{{{i}}}"), arg);
     }
     result
+}
+
+/// Returns the getter call string (e.g. `"get_velocity()"`) for a known inherited
+/// node property, or `None` if the name is not a recognised inherited property.
+fn inherited_property_getter(name: &str) -> Option<&'static str> {
+    match name {
+        "velocity"              => Some("get_velocity()"),
+        "position"              => Some("get_position()"),
+        "rotation"              => Some("get_rotation()"),
+        "rotation_degrees"      => Some("get_rotation_degrees()"),
+        "global_position"       => Some("get_global_position()"),
+        "global_rotation"       => Some("get_global_rotation()"),
+        "global_rotation_degrees" => Some("get_global_rotation_degrees()"),
+        "scale"                 => Some("get_scale()"),
+        "global_scale"          => Some("get_global_scale()"),
+        "basis"                 => Some("get_basis()"),
+        "visible"               => Some("is_visible()"),
+        "text"                  => Some("get_text()"),
+        _                       => None,
+    }
+}
+
+/// Returns the setter method name (e.g. `"set_velocity"`) for a known inherited
+/// node property, or `None`.
+fn inherited_property_setter(name: &str) -> Option<&'static str> {
+    match name {
+        "velocity"              => Some("set_velocity"),
+        "position"              => Some("set_position"),
+        "rotation"              => Some("set_rotation"),
+        "rotation_degrees"      => Some("set_rotation_degrees"),
+        "global_position"       => Some("set_global_position"),
+        "global_rotation"       => Some("set_global_rotation"),
+        "global_rotation_degrees" => Some("set_global_rotation_degrees"),
+        "scale"                 => Some("set_scale"),
+        "global_scale"          => Some("set_global_scale"),
+        "basis"                 => Some("set_basis"),
+        "visible"               => Some("set_visible"),
+        "text"                  => Some("set_text"),
+        _                       => None,
+    }
+}
+
+/// Derive the getter method name for a Godot property by convention.
+/// Uses `inherited_property_getter` first; falls back to `get_{prop}()`.
+fn property_getter_method(prop: &str) -> String {
+    if let Some(g) = inherited_property_getter(prop) {
+        return g.to_string();
+    }
+    format!("get_{prop}()")
+}
+
+/// Derive the setter method name for a Godot property by convention.
+/// Uses `inherited_property_setter` first; falls back to `set_{prop}`.
+fn property_setter_method(prop: &str) -> String {
+    if let Some(s) = inherited_property_setter(prop) {
+        return s.to_string();
+    }
+    format!("set_{prop}")
+}
+
+/// Returns true when `expr` is a zero-argument call to `get_tree`.
+fn is_get_tree_call(expr: &Expr) -> bool {
+    if let ExprKind::Call { callee, args, .. } = &expr.kind {
+        if args.is_empty() {
+            if let ExprKind::Name(n) = &callee.kind {
+                return n == "get_tree";
+            }
+        }
+    }
+    false
 }

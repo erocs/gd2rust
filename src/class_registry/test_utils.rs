@@ -63,5 +63,6 @@ pub fn class_entry(name: &str, parent: &str, virtual_methods: &[&str]) -> ClassE
         signals: vec![],
         source: ClassSource::UserDefined { file: PathBuf::from("test.gd") },
         is_singleton: false,
+        enum_constants: HashMap::new(),
     }
 }

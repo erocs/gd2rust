@@ -192,35 +192,36 @@ fn test_get_action_strength_expression_contains_singleton_and_method() {
 }
 
 #[test]
-fn test_is_action_pressed_expression_contains_into() {
+fn test_is_action_pressed_expression_no_into() {
+    // AsArg<StringName> handles coercion — no .into() needed
     let result = RustGdextApiMap.map_method_call(
         &input(),
         "is_action_pressed",
         &[InferredType::GdString],
     ).unwrap();
     assert!(
-        result.expression.contains(".into()"),
-        "expected '.into()' in:\n{:?}",
+        !result.expression.contains(".into()"),
+        "expected no '.into()' in:\n{:?}",
         result.expression
     );
 }
 
 #[test]
-fn test_get_axis_expression_contains_into() {
+fn test_get_axis_expression_no_into() {
     let result = RustGdextApiMap.map_method_call(
         &input(),
         "get_axis",
         &[InferredType::GdString, InferredType::GdString],
     ).unwrap();
     assert!(
-        result.expression.contains(".into()"),
-        "expected '.into()' in:\n{:?}",
+        !result.expression.contains(".into()"),
+        "expected no '.into()' in:\n{:?}",
         result.expression
     );
 }
 
 #[test]
-fn test_get_vector_expression_contains_into() {
+fn test_get_vector_expression_no_into() {
     let result = RustGdextApiMap.map_method_call(
         &input(),
         "get_vector",
@@ -232,8 +233,8 @@ fn test_get_vector_expression_contains_into() {
         ],
     ).unwrap();
     assert!(
-        result.expression.contains(".into()"),
-        "expected '.into()' in:\n{:?}",
+        !result.expression.contains(".into()"),
+        "expected no '.into()' in:\n{:?}",
         result.expression
     );
 }

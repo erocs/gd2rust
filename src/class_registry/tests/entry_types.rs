@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 
 #[test]
 fn test_class_source_builtin_is_clone() {
@@ -182,6 +183,7 @@ fn test_class_entry_fields() {
         signals: vec![],
         source: ClassSource::UserDefined { file: PathBuf::from("player.gd") },
         is_singleton: false,
+        enum_constants: HashMap::new(),
     };
     assert_eq!(e.name, "Player");
     assert_eq!(e.parent, Some("CharacterBody2D".into()));
@@ -198,6 +200,7 @@ fn test_class_entry_object_has_no_parent() {
         signals: vec![],
         source: ClassSource::Builtin,
         is_singleton: false,
+        enum_constants: HashMap::new(),
     };
     assert!(e.parent.is_none());
 }
@@ -212,6 +215,7 @@ fn test_class_entry_singleton_flag() {
         signals: vec![],
         source: ClassSource::Builtin,
         is_singleton: true,
+        enum_constants: HashMap::new(),
     };
     assert!(e.is_singleton);
 }
@@ -226,6 +230,7 @@ fn test_class_entry_is_clone() {
         signals: vec![],
         source: ClassSource::Builtin,
         is_singleton: false,
+        enum_constants: HashMap::new(),
     };
     assert_eq!(e, e.clone());
 }
@@ -240,6 +245,7 @@ fn test_class_entry_debug_is_non_empty() {
         signals: vec![],
         source: ClassSource::Builtin,
         is_singleton: false,
+        enum_constants: HashMap::new(),
     };
     assert!(!format!("{:?}", e).is_empty());
 }

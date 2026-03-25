@@ -69,3 +69,29 @@ fn test_workspace_cargo_toml_empty_sources_still_valid() {
         cargo
     );
 }
+
+// ── Fix O — Crate names must not start with a digit ───────────────────────
+
+#[test]
+fn test_crate_name_starting_with_digit_gets_underscore_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let sources = vec![make_source("3dCoin", "")];
+    let config = EmitterConfig::for_test(dir.path().to_path_buf(), "proj");
+    emit(sources, config, "4.6.1").unwrap();
+    let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+    assert!(
+        cargo.contains("_3dcoin"),
+        "workspace Cargo.toml must list '_3dcoin' (underscore-prefixed), got:\n{cargo}"
+    );
+}
+
+#[test]
+fn test_crate_name_not_starting_with_digit_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let sources = vec![make_source("Player", "")];
+    let config = EmitterConfig::for_test(dir.path().to_path_buf(), "proj");
+    emit(sources, config, "4.6.1").unwrap();
+    let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+    assert!(cargo.contains("player"), "non-digit crate name must remain unchanged");
+    assert!(!cargo.contains("_player"), "non-digit crate name must NOT get underscore prefix");
+}

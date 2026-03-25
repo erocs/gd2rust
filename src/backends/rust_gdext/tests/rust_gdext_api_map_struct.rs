@@ -190,36 +190,36 @@ fn test_rust_gdext_api_map_spot_check_lerp() {
     ).is_some());
 }
 
-// ── rand imports ─────────────────────────────────────────────────────────
+// ── rand/random: no external crate, uses godot::global ───────────────────
 
 #[test]
-fn test_rust_gdext_api_map_randi_required_imports_contain_rand() {
+fn test_rust_gdext_api_map_randi_required_imports_are_empty() {
     let mapped = RustGdextApiMap.map_free_call("randi", &[]).unwrap();
-    let imports = mapped.required_imports.join(" ");
     assert!(
-        imports.contains("rand"),
-        "randi required_imports must reference 'rand', got: {imports:?}",
+        mapped.required_imports.is_empty(),
+        "randi must not require any import (uses godot::global): {:?}",
+        mapped.required_imports
     );
 }
 
 #[test]
-fn test_rust_gdext_api_map_randf_required_imports_contain_rand() {
+fn test_rust_gdext_api_map_randf_required_imports_are_empty() {
     let mapped = RustGdextApiMap.map_free_call("randf", &[]).unwrap();
-    let imports = mapped.required_imports.join(" ");
     assert!(
-        imports.contains("rand"),
-        "randf required_imports must reference 'rand', got: {imports:?}",
+        mapped.required_imports.is_empty(),
+        "randf must not require any import (uses godot::global): {:?}",
+        mapped.required_imports
     );
 }
 
 #[test]
-fn test_rust_gdext_api_map_randi_range_required_imports_contain_rand() {
+fn test_rust_gdext_api_map_randi_range_required_imports_are_empty() {
     let mapped = RustGdextApiMap
         .map_free_call("randi_range", &[InferredType::Int, InferredType::Int])
         .unwrap();
-    let imports = mapped.required_imports.join(" ");
     assert!(
-        imports.contains("rand"),
-        "randi_range required_imports must reference 'rand', got: {imports:?}",
+        mapped.required_imports.is_empty(),
+        "randi_range must not require any import (uses godot::global): {:?}",
+        mapped.required_imports
     );
 }

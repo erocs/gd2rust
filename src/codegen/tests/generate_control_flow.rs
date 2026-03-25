@@ -174,12 +174,13 @@ fn test_elif_else_chain_all_branches_emitted() {
     let src = full_pipeline(
         "extends Node\nvar x: int\nfunc classify():\n    if x > 0:\n        x = 1\n    elif x < 0:\n        x = -1\n    else:\n        x = 0\n"
     );
-    assert!(src.source.contains("if x > 0"), "expected 'if x > 0'; source:\n{}", src.source);
-    assert!(src.source.contains("else if x < 0"), "expected 'else if x < 0'; source:\n{}", src.source);
+    // class field `x` → `self.x` in method bodies
+    assert!(src.source.contains("if self.x > 0"), "expected 'if self.x > 0'; source:\n{}", src.source);
+    assert!(src.source.contains("else if self.x < 0"), "expected 'else if self.x < 0'; source:\n{}", src.source);
     assert!(src.source.contains("else"), "expected 'else'; source:\n{}", src.source);
-    assert!(src.source.contains("x = 1"), "expected 'x = 1'; source:\n{}", src.source);
+    assert!(src.source.contains("self.x = 1"), "expected 'self.x = 1'; source:\n{}", src.source);
     assert!(src.source.contains("-1"), "expected '-1' assignment; source:\n{}", src.source);
-    assert!(src.source.contains("x = 0"), "expected 'x = 0'; source:\n{}", src.source);
+    assert!(src.source.contains("self.x = 0"), "expected 'self.x = 0'; source:\n{}", src.source);
 }
 
 // ── Multi-statement bodies ────────────────────────────────────────────────────
@@ -207,9 +208,10 @@ fn test_nested_for_in_while_body_emitted() {
     let src = full_pipeline(
         "extends Node\nvar x: int\nfunc tick():\n    while x > 0:\n        for i in range(3):\n            x -= 1\n"
     );
-    assert!(src.source.contains("while x > 0"), "expected 'while x > 0'; source:\n{}", src.source);
+    // class field `x` → `self.x` in method bodies
+    assert!(src.source.contains("while self.x > 0"), "expected 'while self.x > 0'; source:\n{}", src.source);
     assert!(src.source.contains("for i in"), "expected 'for i in'; source:\n{}", src.source);
-    assert!(src.source.contains("x -= 1"), "expected 'x -= 1'; source:\n{}", src.source);
+    assert!(src.source.contains("self.x -= 1"), "expected 'self.x -= 1'; source:\n{}", src.source);
     assert!(!src.source.contains("/* ... */"), "nested body must not be a stub; source:\n{}", src.source);
 }
 
@@ -224,13 +226,19 @@ fn test_return_inside_if_body_emitted() {
 // ── fn init() edge cases ──────────────────────────────────────────────────────
 
 #[test]
-fn test_init_not_emitted_for_class_without_default_values() {
+fn test_init_emitted_for_class_without_default_values() {
+    // gdext requires explicit fn init for all registered classes.
+    // Fields without defaults use Default::default().
     let src = full_pipeline(
         "extends Node\nvar health: int\nvar speed: float\n"
     );
     assert!(
-        !src.source.contains("fn init("),
-        "fn init() must not be emitted when no field has a default; source:\n{}", src.source
+        src.source.contains("fn init("),
+        "fn init() must be emitted even when no field has an explicit default; source:\n{}", src.source
+    );
+    assert!(
+        src.source.contains("Default::default()"),
+        "fields without defaults must use Default::default(); source:\n{}", src.source
     );
 }
 
@@ -317,9 +325,10 @@ fn test_unary_not_in_if_condition_emits_bang() {
     let src = full_pipeline(
         "extends Node\nvar alive: bool\nfunc check():\n    if not alive:\n        pass\n"
     );
+    // class field `alive` → `self.alive` in method bodies
     assert!(
-        src.source.contains("!alive"),
-        "GDScript 'not x' should emit '!x'; source:\n{}", src.source
+        src.source.contains("!self.alive"),
+        "GDScript 'not x' should emit '!self.x' for class fields; source:\n{}", src.source
     );
 }
 
@@ -330,7 +339,7 @@ fn test_var_decl_inside_if_body_emitted() {
     let src = full_pipeline(
         "extends Node\nvar x: int\nfunc double_positive():\n    if x > 0:\n        var temp: int = x\n        x = temp\n"
     );
-    assert!(src.source.contains("let temp"), "expected 'let temp' inside if body; source:\n{}", src.source);
+    assert!(src.source.contains("let mut temp"), "expected 'let mut temp' inside if body; source:\n{}", src.source);
     assert!(src.source.contains("x = temp"), "expected 'x = temp' inside if body; source:\n{}", src.source);
 }
 
