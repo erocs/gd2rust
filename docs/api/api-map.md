@@ -68,6 +68,38 @@ pub trait ApiMap: Send + Sync {
         method: &str,
         arg_types: &[InferredType],
     ) -> Option<MappedCall>;
+
+    /// Returns true if `name` is a Godot built-in class (one loaded from the API DB),
+    /// rather than a user-defined class. Default implementation returns false.
+    ///
+    /// The Code Generator uses this to avoid emitting spurious inter-crate dependency
+    /// entries and user-class imports for Godot built-ins like `Node`, `Sprite2D`, etc.
+    fn is_godot_builtin_class(&self, _name: &str) -> bool {
+        false
+    }
+
+    /// Attempt to translate a GDScript property setter assignment on a Godot object.
+    ///
+    /// Called when the Code Generator sees `receiver.prop = value` and the receiver's
+    /// inferred type is a Godot built-in class (not a user class).
+    ///
+    /// `receiver_type` — the inferred type of the receiver object
+    /// `prop`          — the property name being assigned (e.g. "position")
+    /// `receiver_str`  — already-emitted Rust expression for the receiver
+    /// `val_str`       — already-emitted Rust expression for the right-hand side value
+    ///
+    /// Returns `Some(stmt)` if a translation is known; the Code Generator emits that
+    /// statement instead of the raw assignment.
+    /// Returns `None` to fall back to a regular `receiver.set_prop(val as f32)` call.
+    fn map_property_setter(
+        &self,
+        receiver_type: &InferredType,
+        prop: &str,
+        receiver_str: &str,
+        val_str: &str,
+    ) -> Option<String> {
+        None
+    }
 }
 ```
 
@@ -79,6 +111,11 @@ When the Code Generator encounters a `Call` expression:
 2. If `callee` is `Attribute(receiver_expr, method_name)` → calls
    `map_method_call(receiver_expr.inferred_type, method_name, arg_types)`
 3. If both return `None` → emit as a regular call with no special translation
+
+When the Code Generator encounters an `Assign` where the LHS receiver is a Godot built-in class:
+
+4. `Attribute(receiver, prop)` on LHS → calls `map_property_setter(receiver_type, prop, receiver_str, val_str)`
+5. If `None` → emit as `receiver.set_{prop}(val as f32)`
 
 ---
 

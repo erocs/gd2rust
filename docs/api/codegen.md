@@ -16,6 +16,9 @@ pub struct GeneratedSource {
     /// The class name this source file implements.
     pub class_name: String,
     /// The generated source text. Not yet formatted.
+    /// May contain the sentinel `__GdClass` if the GDScript file has no `class_name`
+    /// declaration. The pipeline replaces this sentinel with a PascalCase name derived
+    /// from the source file stem before writing to disk.
     pub source: String,
     /// Imports/`use` statements collected during generation.
     /// Deduplicated and prepended to `source` before writing.
@@ -108,21 +111,44 @@ pub fn generate(
 - Always returns a `GeneratedSource`; errors are in the `Vec`, never swallowed
 - Fatal errors (`UnannotatedNode`, `InvalidOutput`) mean the source is not usable —
   the pipeline gates `emit()` using `errors.iter().any(|e| e.is_fatal())`
-- `UnsupportedConstruct` is non-fatal — a `// TODO` comment is emitted in place of
-  the construct and generation continues; the rest of the file is valid
+- `UnsupportedConstruct` is non-fatal — a `// TODO` comment is emitted at the site
+  and generation continues; the rest of the file is valid
 - `Func.is_virtual` is read directly from the AST — `ClassRegistry` is not consulted
 - `Func.is_coroutine` is read directly from the AST — coroutine functions receive
-  backend-appropriate decoration (e.g. `#[coroutine]` in Rust)
-- Virtual methods are emitted in `impl <virtual_trait> for <ClassName>`
-- Non-virtual exported methods are emitted in the API impl block
-- Private methods (name starts with `_`, not virtual) are emitted as plain methods
+  `#[coroutine]` in Rust
+- Virtual methods are emitted in `#[godot_api] impl <virtual_trait> for <ClassName>`
+- Non-virtual exported methods are emitted in the `#[godot_api] impl <ClassName>` block
+- Private methods (name starts with `_`, not virtual) are emitted as plain `fn`
+- `init()` is **always** emitted, even when no fields require custom initialisation
 - All type names come from `type_map.map_type()`
 - Return type annotations are omitted when `type_map.map_void()` returns `None`
 - Bare `Name` call expressions are first offered to `api_map.map_free_call()`;
   `Attribute(receiver, method)` calls are offered to `api_map.map_method_call()`;
   if both return `None` the call is emitted unchanged
+- **Property getter/setter codegen**: when `receiver.prop` is read and the receiver
+  is an `@export`-declared Godot class field (inferred as `Optional(Class(T))`), the
+  generated code unwraps the option: `self.field.clone().unwrap().get_prop()`.
+  When `.prop` is assigned, `api_map.map_property_setter()` is consulted first; if
+  `None` is returned, the write is emitted as `receiver.set_prop(val as f32)`
+- **Class field vs inherited property**: assignments to `self.field` where `field` is
+  declared on the current class emit `self.field = …`; assignments to inherited Godot
+  node properties emit `self.base_mut().set_{prop}(…)`
+- **Local variable scope**: codegen tracks in-scope names (function parameters and
+  `var` declarations in the function body). A local name that shadows a class field is
+  emitted as a plain Rust local variable, not `self.field`
+- **Auto-import of non-prelude Godot classes**: when a type not in `godot::prelude::*`
+  is referenced (e.g. `DisplayServer`), a `use godot::classes::…` import is collected
+  into `GeneratedSource.imports`
+- **Godot float constants**: `PI` → `std::f64::consts::PI`, `TAU` →
+  `std::f64::consts::TAU`, `INF` → `f64::INFINITY`, `NAN` → `f64::NAN`
+- **Godot class enum constants**: `ClassName.CONSTANT_NAME` is emitted as the
+  snake_cased singleton call pattern; an `UnsupportedConstruct` TODO is emitted if the
+  mapping is unknown
+- **Optional Gd\<T\> auto-unwrap**: when a method is called on a receiver inferred as
+  `Optional(Class(T))` the receiver is emitted as `self.field.clone().unwrap()`
 - `GeneratedSource.crate_deps` contains only class names present in `transpile_names`;
-  user classes not being transpiled in this run are excluded (they remain GDScript)
+  user classes not being transpiled are excluded. Populated from class-scope field
+  types including `Optional(Class(T))` fields.
 
 ---
 
@@ -139,8 +165,10 @@ phases may use it for local variable scoping or overload resolution).
 ### `class_name` fallback when `class_name` declaration is absent
 
 A GDScript file may `extends` a base class without declaring a `class_name`. In this case
-`GeneratedSource.class_name` is set to an empty string (`""`). The caller is responsible for
-deriving a meaningful name (e.g. from the source file stem) before writing to disk.
+the codegen emits the sentinel string `__GdClass` wherever the class name would appear
+(struct declaration, impl blocks). The pipeline detects this sentinel and replaces it
+with a PascalCase name derived from the source file stem using `stem_to_pascal_case()`
+before the source is passed to `emit()`.
 
 ### `static func` emission
 
@@ -161,9 +189,9 @@ pub fn create() -> Gd<Node> { ... }
 
 ### `crate_deps` scope
 
-`crate_deps` is populated from **field types only** (i.e. `var` declarations at class scope).
-Method parameter types and return types are not currently scanned. This is a phase 1 limitation
-and may be relaxed in a later phase. The spec will be updated when that changes.
+`crate_deps` is populated from class-scope field types (i.e. `var` declarations at class
+level), including fields inferred as `Optional(Class(T))` (i.e. `@export` fields of Godot
+class type). Method parameter and return types are not scanned.
 
 ---
 

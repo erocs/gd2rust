@@ -126,6 +126,26 @@ This prevents partial or malformed output being written and mistaken for a valid
 
 ---
 
+## Design Notes
+
+### `class_name`-absent files and `stem_to_pascal_case`
+
+When a GDScript file has no `class_name` declaration, `generate()` emits the sentinel
+`__GdClass` in place of the class name throughout the generated source. After
+`generate()` returns, the pipeline replaces every occurrence of `__GdClass` using
+`stem_to_pascal_case(file_stem)`:
+
+```
+"my_player"   → "MyPlayer"
+"squash_main" → "SquashMain"
+"mob"         → "Mob"
+```
+
+The replacement is applied to `GeneratedSource.class_name`, `.source`, and `.imports`
+before the source is forwarded to `emit()`.
+
+---
+
 ## `rust_gdext_pipeline()`
 
 Convenience constructor for the standard Rust + gdext backend.

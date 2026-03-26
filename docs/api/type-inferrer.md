@@ -245,6 +245,14 @@ Node path expressions resolve their type using the following priority order:
 > **Without a SceneMap:** `GetNode` and `UniqueNode` return `Class("Node")` unless the
 > path's last segment is a known Godot class name.
 
+### `@export` fields of Godot class type
+
+A class variable declared as `@export var foo: SomeGodotClass` is inferred as
+`Optional(Class("SomeGodotClass"))` rather than `Class("SomeGodotClass")`. This
+reflects gdext's requirement that exported node references be stored as `Option<Gd<T>>`.
+Only types identified as Godot built-in classes by `api_map.is_godot_builtin_class()`
+receive this wrapping — user-defined class types are inferred as plain `Class(T)`.
+
 ---
 
 ## Statement Rules
