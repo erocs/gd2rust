@@ -3,7 +3,7 @@ use super::*;
 fn camera2d() -> InferredType { InferredType::Class("Camera2D".into()) }
 fn camera3d() -> InferredType { InferredType::Class("Camera3D".into()) }
 fn v2() -> InferredType { InferredType::Vector2 }
-fn v3() -> InferredType { InferredType::Vector3 }
+
 
 // ── Camera2D: make_current ────────────────────────────────────────────────────
 

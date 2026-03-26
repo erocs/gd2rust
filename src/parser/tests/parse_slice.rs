@@ -8,22 +8,6 @@ use super::*;
 //   ExprKind::Slice { object: Box<Expr>, start: Option<Box<Expr>>, stop: Option<Box<Expr>> }
 // ─────────────────────────────────────────────────────────────────────────────
 
-fn first_stmt_expr(source: &str) -> ast::Expr {
-    let body = first_func(source).body;
-    match &body[0].kind {
-        StmtKind::ExprStmt(e) => e.clone(),
-        k => panic!("expected ExprStmt, got {:?}", k),
-    }
-}
-
-fn first_assign_value(source: &str) -> ast::Expr {
-    let body = first_func(source).body;
-    match &body[0].kind {
-        StmtKind::Assign(a) => a.value.clone(),
-        k => panic!("expected Assign, got {:?}", k),
-    }
-}
-
 // ── arr[a:b] — both bounds ────────────────────────────────────────────────────
 
 #[test]

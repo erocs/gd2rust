@@ -1,7 +1,6 @@
 use super::*;
 
 fn quat() -> InferredType { InferredType::Quaternion }
-fn v3() -> InferredType { InferredType::Vector3 }
 
 // ── slerp ─────────────────────────────────────────────────────────────────────
 
