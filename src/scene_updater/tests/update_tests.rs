@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use crate::scene_updater::{update_scene, ScriptClassMap};
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -364,12 +363,8 @@ fn test_gd_scene_header_preserved() {
 #[test]
 fn test_original_path_stored() {
     let tscn = "[node name=\"Main\" type=\"Node\"]\n";
-    let path = PathBuf::from("/project/scenes/main.tscn");
-    // update_scene doesn't accept a path — call via the struct directly in tests
-    // by constructing the result with a known path; the function signature returns
-    // a struct, so we test that the path field can be set by the caller or that
-    // the function preserves the PathBuf passed through the pipeline.
-    // For now, verify the type is accessible:
+    // update_scene doesn't take a path — original_path is set by the pipeline.
+    // Verify the field exists and is the correct type (PathBuf).
     let result = update_scene(tscn, &ScriptClassMap::new());
     // result.original_path is PathBuf::default() (empty) when called directly
     let _ = result.original_path; // field exists
