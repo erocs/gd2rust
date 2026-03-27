@@ -336,7 +336,8 @@ See `docs/signals-and-coroutines.md` for the full transformation strategy.
 | `if cond:` | `if cond {` |
 | `elif cond:` | `} else if cond {` |
 | `else:` | `} else {` |
-| `for x in arr:` | `for x in arr.iter_shared() {` |
+| `for x in arr:` (arr is `Array` or `Array[T]`) | `for x in arr.iter_shared() {` |
+| `for x in arr:` (arr is any other iterable) | `for x in arr {` |
 | `for i in range(n):` | `for i in 0..n {` |
 | `for i in range(a, b):` | `for i in a..b {` |
 | `while cond:` | `while cond {` |

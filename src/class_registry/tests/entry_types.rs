@@ -50,22 +50,22 @@ fn test_class_source_debug_is_non_empty() {
 
 #[test]
 fn test_param_entry_stores_name_and_type() {
-    let p = ParamEntry { name: "speed".into(), ty: InferredType::Float };
+    let p = ParamEntry { name: "speed".into(), ty: InferredType::Float, meta: None };
     assert_eq!(p.name, "speed");
     assert_eq!(p.ty, InferredType::Float);
 }
 
 #[test]
 fn test_param_entry_is_clone() {
-    let p = ParamEntry { name: "x".into(), ty: InferredType::Int };
+    let p = ParamEntry { name: "x".into(), ty: InferredType::Int, meta: None };
     assert_eq!(p, p.clone());
 }
 
 #[test]
 fn test_param_entry_partial_eq() {
-    let a = ParamEntry { name: "x".into(), ty: InferredType::Int };
-    let b = ParamEntry { name: "x".into(), ty: InferredType::Int };
-    let c = ParamEntry { name: "y".into(), ty: InferredType::Int };
+    let a = ParamEntry { name: "x".into(), ty: InferredType::Int, meta: None };
+    let b = ParamEntry { name: "x".into(), ty: InferredType::Int, meta: None };
+    let c = ParamEntry { name: "y".into(), ty: InferredType::Int, meta: None };
     assert_eq!(a, b);
     assert_ne!(a, c);
 }
@@ -74,9 +74,10 @@ fn test_param_entry_partial_eq() {
 fn test_method_entry_fields() {
     let m = MethodEntry {
         name: "take_damage".into(),
-        params: vec![ParamEntry { name: "amount".into(), ty: InferredType::Int }],
+        params: vec![ParamEntry { name: "amount".into(), ty: InferredType::Int, meta: None }],
         return_type: InferredType::Void,
         is_const: false,
+        is_vararg: false,
         is_virtual: false,
         is_required: false,
         is_static: false,
@@ -93,9 +94,10 @@ fn test_method_entry_fields() {
 fn test_method_entry_virtual_and_required_flags() {
     let m = MethodEntry {
         name: "_process".into(),
-        params: vec![ParamEntry { name: "delta".into(), ty: InferredType::Float }],
+        params: vec![ParamEntry { name: "delta".into(), ty: InferredType::Float, meta: None }],
         return_type: InferredType::Void,
         is_const: false,
+        is_vararg: false,
         is_virtual: true,
         is_required: true,
         is_static: false,
@@ -111,6 +113,7 @@ fn test_method_entry_static_flag() {
         params: vec![],
         return_type: InferredType::Void,
         is_const: false,
+        is_vararg: false,
         is_virtual: false,
         is_required: false,
         is_static: true,
@@ -125,6 +128,7 @@ fn test_method_entry_is_clone() {
         params: vec![],
         return_type: InferredType::Int,
         is_const: false,
+        is_vararg: false,
         is_virtual: false,
         is_required: false,
         is_static: false,
@@ -157,8 +161,8 @@ fn test_signal_entry_fields() {
     let s = SignalEntry {
         name: "health_changed".into(),
         params: vec![
-            ParamEntry { name: "old_hp".into(), ty: InferredType::Int },
-            ParamEntry { name: "new_hp".into(), ty: InferredType::Int },
+            ParamEntry { name: "old_hp".into(), ty: InferredType::Int, meta: None },
+            ParamEntry { name: "new_hp".into(), ty: InferredType::Int, meta: None },
         ],
     };
     assert_eq!(s.name, "health_changed");

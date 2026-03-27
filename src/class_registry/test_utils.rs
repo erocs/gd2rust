@@ -50,6 +50,7 @@ pub fn class_entry(name: &str, parent: &str, virtual_methods: &[&str]) -> ClassE
             params: vec![],
             return_type: InferredType::Void,
             is_const: false,
+            is_vararg: false,
             is_virtual: true,
             is_required: false,
             is_static: false,

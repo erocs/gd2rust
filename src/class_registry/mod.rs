@@ -30,6 +30,9 @@ pub enum ClassSource {
 pub struct ParamEntry {
     pub name: String,
     pub ty: InferredType,
+    /// Raw `meta` field from the Godot extension_api.json (e.g. "float" for f32,
+    /// "int32", "uint8", etc.).  `None` for user-defined or extension class params.
+    pub meta: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +41,7 @@ pub struct MethodEntry {
     pub params: Vec<ParamEntry>,
     pub return_type: InferredType,
     pub is_const: bool,
+    pub is_vararg: bool,
     pub is_virtual: bool,
     pub is_required: bool,
     pub is_static: bool,
@@ -407,6 +411,9 @@ fn parse_godot_type(type_str: &str) -> InferredType {
                 InferredType::Bitfield { class: None, name: rest.into() },
         };
     }
+    if let Some(elem) = type_str.strip_prefix("typedarray::") {
+        return InferredType::TypedArray(Box::new(parse_godot_type(elem)));
+    }
     match type_str {
         "void" | ""           => InferredType::Void,
         "bool"                => InferredType::Bool,
@@ -470,6 +477,7 @@ fn parse_params(args: &serde_json::Value) -> Vec<ParamEntry> {
                 .map(|a| ParamEntry {
                     name: a["name"].as_str().unwrap_or("").to_string(),
                     ty: parse_godot_type(a["type"].as_str().unwrap_or("")),
+                    meta: a["meta"].as_str().map(|s| s.to_string()),
                 })
                 .collect()
         })
@@ -529,6 +537,7 @@ fn parse_api_json(
                     params: parse_params(&m["arguments"]),
                     return_type,
                     is_const: m["is_const"].as_bool().unwrap_or(false),
+                    is_vararg: m["is_vararg"].as_bool().unwrap_or(false),
                     is_virtual: m["is_virtual"].as_bool().unwrap_or(false),
                     is_required: m["is_required"].as_bool().unwrap_or(false),
                     is_static: m["is_static"].as_bool().unwrap_or(false),
@@ -628,6 +637,7 @@ fn scan_gd_file_full(file: &PathBuf, content: &str) -> Option<ClassEntry> {
                         ty: p.type_hint.as_ref()
                             .map(|th| resolve_type_name(th.name()))
                             .unwrap_or(InferredType::Variant),
+                        meta: None,
                     })
                     .collect();
                 let return_type = func.return_type.as_ref()
@@ -638,6 +648,7 @@ fn scan_gd_file_full(file: &PathBuf, content: &str) -> Option<ClassEntry> {
                     params,
                     return_type,
                     is_const: false,
+                    is_vararg: false,
                     is_virtual: false,
                     is_required: false,
                     is_static: func.is_static,

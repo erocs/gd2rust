@@ -1525,6 +1525,24 @@ impl<'a> Generator<'a> {
                 self.local_names.insert(var.clone());
                 let body_stmts: Vec<Stmt> = for_stmt.body.clone();
                 let body_block = self.gen_body(&body_stmts);
+                // gdext Array<T> and untyped Array do not implement IntoIterator
+                // directly — iteration requires .iter_shared().
+                // Exception: range() maps to a Rust integer range literal (0..n),
+                // which already implements IntoIterator without .iter_shared().
+                let is_range_call = matches!(
+                    &for_stmt.iterable.kind,
+                    ExprKind::Call { callee, .. }
+                    if matches!(&callee.kind, ExprKind::Name(n) if n == "range")
+                );
+                let needs_iter_shared = !is_range_call && matches!(
+                    for_stmt.iterable.inferred_type,
+                    Some(InferredType::TypedArray(_)) | Some(InferredType::UntypedArray)
+                );
+                let iter = if needs_iter_shared {
+                    format!("{iter}.iter_shared()")
+                } else {
+                    iter
+                };
                 format!("for {var} in {iter} {body_block}")
             }
             StmtKind::While(while_stmt) => {

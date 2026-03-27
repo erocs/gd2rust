@@ -44,6 +44,42 @@ fn test_for_keyword_and_variable_emitted() {
 }
 
 #[test]
+fn test_for_over_range_does_not_use_iter_shared() {
+    // range() returns an int sequence — no .iter_shared() needed
+    let src = full_pipeline(
+        "extends Node\nfunc loop_ten():\n    for i in range(10):\n        pass\n"
+    );
+    assert!(
+        !src.source.contains("iter_shared"),
+        "unexpected 'iter_shared' for range() loop in source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_for_over_typed_array_uses_iter_shared() {
+    // Array[Node] iterable → codegen appends .iter_shared()
+    let src = full_pipeline(
+        "extends Node\nfunc visit(items: Array[Node]):\n    for child in items:\n        pass\n"
+    );
+    assert!(
+        src.source.contains("iter_shared"),
+        "expected 'iter_shared' for typed-array loop in source:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_for_over_get_children_uses_iter_shared() {
+    // get_children() returns typedarray::Node → codegen appends .iter_shared()
+    let src = full_pipeline(
+        "extends Node\nfunc visit_all():\n    for child in get_children():\n        pass\n"
+    );
+    assert!(
+        src.source.contains("iter_shared"),
+        "expected 'iter_shared' for get_children() loop in source:\n{}", src.source
+    );
+}
+
+#[test]
 fn test_while_keyword_and_condition_emitted() {
     let src = full_pipeline(
         "extends Node\nfunc countdown(x: int):\n    while x > 0:\n        pass\n"

@@ -179,18 +179,48 @@ These fire when `receiver_type` is the class type of `self` (i.e. a subclass of 
 
 > **Dispatch note:** Node self-methods fire for any `Class(x)` receiver that is not a recognized singleton name. If the receiver *is* a recognized singleton (e.g. `Class("Input")`) but the method is not a known singleton method, dispatch falls through to the node self-method table. Example: `Class("Input").queue_free()` → `Some("self.base_mut().queue_free()")`.
 
-| GDScript method | Mapped expression |
-|-----------------|------------------|
-| `get_node("Path")` | `self.base().get_node_as::<Node>("Path")` |
-| `get_node_or_null("Path")` | `self.base().try_get_node_as::<Node>("Path")` |
-| `has_node("Path")` | `self.base().has_node("Path".into())` |
-| `add_child(node)` | `self.base_mut().add_child({node})` |
-| `remove_child(node)` | `self.base_mut().remove_child({node})` |
-| `queue_free()` | `self.base_mut().queue_free()` |
-| `get_parent()` | `self.base().get_parent()` |
-| `get_tree()` | `self.base().get_tree()` |
-| `get_viewport()` | `self.base().get_viewport()` |
-| `emit_signal(name, ...)` | `self.base_mut().emit_signal({name}.into(), &[arg1.to_variant(), ...])` |
+#### Hardcoded overrides
+
+Only methods that cannot be derived from the JSON are listed here (renames and chaining not expressible in the extension API schema):
+
+| GDScript method | Mapped expression | Reason hardcoded |
+|-----------------|------------------|-----------------|
+| `get_node("Path")` | `self.base().get_node_as::<Node>("Path")` | Renamed in gdext |
+| `get_node_or_null("Path")` | `self.base().try_get_node_as::<Node>("Path")` | Renamed in gdext |
+
+#### Registry fallthrough
+
+All other Node/Node2D/Node3D methods are resolved automatically from the Godot extension API JSON via `ClassRegistry::resolve_method`. The fallthrough applies these coercions based on the JSON parameter and return types:
+
+| JSON param/return type | Rust coercion |
+|------------------------|--------------|
+| `StringName`, `NodePath`, `String` parameter | `arg.into()` |
+| `Node` or any Node-subclass parameter | `&arg` |
+| `float` parameter with `meta: "float"` | `arg as f32` |
+| Any class return type (`Option<Gd<T>>` in gdext) | `.unwrap()` appended |
+| `is_vararg: true` method | Fixed params coerced normally; trailing args collected into `&[arg.to_variant(), ...]` |
+
+Examples of methods handled by the fallthrough:
+
+| GDScript | Generated expression |
+|----------|---------------------|
+| `has_node(path)` | `self.base().has_node({0}.into())` |
+| `add_child(node)` | `self.base_mut().add_child(&{0})` |
+| `connect(signal, callable)` | `self.base_mut().connect({0}.into(), {1})` |
+| `set_name(name)` | `self.base_mut().set_name({0}.into())` |
+| `rotate_x(angle)` | `self.base_mut().rotate_x(({0}) as f32)` |
+| `get_parent()` | `self.base().get_parent().unwrap()` |
+| `get_slide_collision(idx)` | `self.base_mut().get_slide_collision({0}).unwrap()` |
+| `emit_signal(name, a, b)` | `self.base_mut().emit_signal({0}.into(), &[{1}.to_variant(), {2}.to_variant()])` |
+
+#### Property getter resolution
+
+When a method call of the form `get_X()` is not found in the JSON methods array, the fallthrough strips the `get_` prefix and looks up property `X` in the class registry. If found, it emits the property's canonical getter method name. This handles cases where GDScript exposes `get_flip_h()` but gdext names the getter `is_flipped_h()`.
+
+| GDScript call | Resolved getter | Class |
+|--------------|----------------|-------|
+| `get_flip_h()` | `self.base().is_flipped_h()` | Sprite2D, AnimatedSprite2D |
+| `get_flip_v()` | `self.base().is_flipped_v()` | Sprite2D, AnimatedSprite2D |
 
 ### `map_method_call` — singleton mappings
 

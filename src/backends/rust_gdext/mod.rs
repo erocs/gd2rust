@@ -164,53 +164,15 @@ fn table_lookup(table: &[(&str, &str)], key: &str) -> Option<MappedCall> {
 }
 
 /// Known Node self-methods dispatched through `self.base()` / `self.base_mut()`.
-fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
-    // emit_signal builds its payload dynamically from the argument count.
-    if method == "emit_signal" {
-        let data_args: Vec<String> = (1..arg_types.len())
-            .map(|i| format!("{{{i}}}.to_variant()"))
-            .collect();
-        let payload = if data_args.is_empty() {
-            "&[]".to_string()
-        } else {
-            format!("&[{}]", data_args.join(", "))
-        };
-        return Some(MappedCall::new(format!(
-            "self.base_mut().emit_signal({{0}}.into(), {payload})"
-        )));
-    }
-    // Only methods that need special argument treatment (coercions, renames, extra
-    // chained calls) are listed here.  All other Node methods are handled by the
-    // registry fallthrough in map_method_call which uses is_const from the JSON.
+fn map_node_self_method(method: &str, _arg_types: &[InferredType]) -> Option<MappedCall> {
+    // Only methods that cannot be derived from the JSON are listed here:
+    // renames, extra chained calls, and return-value wrapping.
+    // Type coercions (StringName/NodePath/String/.into(), Node/&, float/as f32)
+    // and vararg collection are handled by the registry fallthrough.
     table_lookup(&[
         // Renamed in gdext
         ("get_node",           "self.base().get_node_as::<Node>({0})"),
         ("get_node_or_null",   "self.base().try_get_node_as::<Node>({0})"),
-        // StringName args need .into()
-        ("has_node",           "self.base().has_node({0}.into())"),
-        ("connect",            "self.base_mut().connect({0}.into(), {1})"),
-        ("disconnect",         "self.base_mut().disconnect({0}.into(), {1})"),
-        ("set_name",           "self.base_mut().set_name({0}.into())"),
-        ("find_child",         "self.base().find_child({0}.into())"),
-        // Node arg needs &
-        ("add_child",          "self.base_mut().add_child(&{0})"),
-        // Extra chained call on return value
-        ("get_children",       "self.base().get_children().iter_shared()"),
-        // Float args need cast (GDScript float → gdext f32)
-        ("rotate_x",           "self.base_mut().rotate_x(({0}) as f32)"),
-        ("rotate_y",           "self.base_mut().rotate_y(({0}) as f32)"),
-        ("rotate_z",           "self.base_mut().rotate_z(({0}) as f32)"),
-        // String args need .into()
-        ("set_text",           "self.base_mut().set_text({0}.into())"),
-        ("append_text",        "self.base_mut().append_text({0}.into())"),
-        ("set_animation",      "self.base_mut().set_animation({0}.into())"),
-        ("set_placeholder",    "self.base_mut().set_placeholder({0}.into())"),
-        // Return value needs .unwrap()
-        ("get_slide_collision","self.base_mut().get_slide_collision({0}).unwrap()"),
-        // Property getter aliases: not in the JSON methods array (canonical name differs),
-        // but exposed by gdext as property accessor methods.
-        ("get_flip_h",         "self.base().get_flip_h()"),
-        ("get_flip_v",         "self.base().get_flip_v()"),
     ], method)
 }
 
@@ -1140,14 +1102,68 @@ impl ApiMap for RustGdextApiMap {
                         .or_else(|| reg.resolve_method("Node3D", method))
                 };
                 if let Some(entry) = entry {
-                    let args: Vec<String> =
-                        (0..arg_types.len()).map(|i| format!("{{{i}}}")).collect();
-                    let expr = if entry.is_const {
-                        format!("self.base().{method}({})", args.join(", "))
+                    // Helper: coerce a single arg based on its JSON param type.
+                    let coerce = |i: usize| -> String {
+                        let s = format!("{{{i}}}");
+                        let param = entry.params.get(i);
+                        match param.map(|p| &p.ty) {
+                            Some(InferredType::StringName)
+                            | Some(InferredType::NodePath)
+                            | Some(InferredType::GdString) => format!("{s}.into()"),
+                            Some(InferredType::Class(c))
+                                if c == "Node" || reg.is_subclass_of(c, "Node") =>
+                            {
+                                format!("&{s}")
+                            }
+                            Some(InferredType::Float)
+                                if param.and_then(|p| p.meta.as_deref()) == Some("float") =>
+                            {
+                                format!("({s}) as f32")
+                            }
+                            _ => s,
+                        }
+                    };
+                    let unwrap = matches!(&entry.return_type, InferredType::Class(_));
+                    let suffix = if unwrap { ".unwrap()" } else { "" };
+                    let expr = if entry.is_vararg {
+                        // Fixed params use normal coercions; trailing varargs are
+                        // collected into a &[Variant] slice.
+                        let fixed: Vec<String> =
+                            (0..entry.params.len().min(arg_types.len()))
+                                .map(&coerce)
+                                .collect();
+                        let varargs: Vec<String> =
+                            (entry.params.len()..arg_types.len())
+                                .map(|i| format!("{{{i}}}.to_variant()"))
+                                .collect();
+                        let slice = format!("&[{}]", varargs.join(", "));
+                        let mut call_args = fixed;
+                        call_args.push(slice);
+                        format!("self.base_mut().{method}({}){suffix}", call_args.join(", "))
                     } else {
-                        format!("self.base_mut().{method}({})", args.join(", "))
+                        let args: Vec<String> =
+                            (0..arg_types.len()).map(&coerce).collect();
+                        if entry.is_const {
+                            format!("self.base().{method}({}){suffix}", args.join(", "))
+                        } else {
+                            format!("self.base_mut().{method}({}){suffix}", args.join(", "))
+                        }
                     };
                     return Some(MappedCall::new(expr));
+                }
+                // GDScript-style get_X() getter: strip "get_" and resolve via the
+                // property table, which maps to the real gdext getter method name
+                // (e.g. get_flip_h → property flip_h → is_flipped_h).
+                if let Some(prop_name) = method.strip_prefix("get_") {
+                    let lookup_class = if reg.is_known(class) { class } else { "Node" };
+                    if let Some(prop) = reg.resolve_property(lookup_class, prop_name) {
+                        if !prop.getter_method.is_empty() {
+                            let getter = &prop.getter_method;
+                            return Some(MappedCall::new(
+                                format!("self.base().{getter}()")
+                            ));
+                        }
+                    }
                 }
                 // Object generic methods for any Node subclass / user class
                 return map_object_method(method, arg_types);

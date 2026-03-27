@@ -127,6 +127,22 @@ fn test_add_child_expression_contains_base_mut() {
 }
 
 #[test]
+fn test_add_child_passes_node_by_ref() {
+    // JSON param type is Node (a class) → registry fallthrough emits &{0}
+    let node_type = InferredType::Class("Node".into());
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "add_child",
+        &[node_type],
+    ).unwrap();
+    assert!(
+        result.expression.contains("&{0}"),
+        "expected '&{{0}}' (Node arg passed by ref) in:\n{:?}",
+        result.expression
+    );
+}
+
+#[test]
 fn test_remove_child_returns_some() {
     let node_type = InferredType::Class("Node".into());
     assert!(RustGdextApiMap.map_method_call(
@@ -443,6 +459,20 @@ fn test_find_child_expression_contains_find_child() {
 }
 
 #[test]
+fn test_find_child_expression_contains_into() {
+    // JSON param type is String/StringName → registry fallthrough emits .into()
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "find_child",
+        &[InferredType::GdString],
+    ).unwrap();
+    assert!(
+        result.expression.contains(".into()"),
+        "expected '.into()' in:\n{:?}", result.expression
+    );
+}
+
+#[test]
 fn test_get_child_count_returns_some() {
     assert!(RustGdextApiMap.map_method_call(&player(), "get_child_count", &[]).is_some());
 }
@@ -533,5 +563,146 @@ fn test_set_physics_process_expression_contains_set_physics_process() {
     assert!(
         result.expression.contains("set_physics_process"),
         "expected 'set_physics_process' in:\n{:?}", result.expression
+    );
+}
+
+// ── Type-driven coercions from registry fallthrough ───────────────────────────
+
+#[test]
+fn test_connect_stringname_arg_gets_into() {
+    // JSON param[0] type is StringName → registry fallthrough emits .into()
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "connect",
+        &[InferredType::GdString, InferredType::Variant],
+    ).unwrap();
+    assert!(
+        result.expression.contains(".into()"),
+        "expected '.into()' for StringName arg in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_disconnect_stringname_arg_gets_into() {
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "disconnect",
+        &[InferredType::GdString, InferredType::Variant],
+    ).unwrap();
+    assert!(
+        result.expression.contains(".into()"),
+        "expected '.into()' for StringName arg in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_rotate_x_casts_to_f32() {
+    // JSON param type is float with meta "float" (f32) → registry fallthrough emits as f32
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "rotate_x",
+        &[InferredType::Float],
+    ).unwrap();
+    assert!(
+        result.expression.contains("as f32"),
+        "expected 'as f32' cast in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_rotate_y_casts_to_f32() {
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "rotate_y",
+        &[InferredType::Float],
+    ).unwrap();
+    assert!(
+        result.expression.contains("as f32"),
+        "expected 'as f32' cast in:\n{:?}", result.expression
+    );
+}
+
+// ── Property getter resolution ────────────────────────────────────────────────
+
+#[test]
+fn test_get_flip_h_maps_to_is_flipped_h() {
+    // get_flip_h is not in JSON methods; resolved via property table (getter = is_flipped_h)
+    let sprite = InferredType::Class("Sprite2D".into());
+    let result = RustGdextApiMap.map_method_call(&sprite, "get_flip_h", &[]).unwrap();
+    assert!(
+        result.expression.contains("is_flipped_h"),
+        "expected 'is_flipped_h' (resolved via property getter) in:\n{:?}",
+        result.expression
+    );
+}
+
+#[test]
+fn test_get_flip_v_maps_to_is_flipped_v() {
+    let sprite = InferredType::Class("Sprite2D".into());
+    let result = RustGdextApiMap.map_method_call(&sprite, "get_flip_v", &[]).unwrap();
+    assert!(
+        result.expression.contains("is_flipped_v"),
+        "expected 'is_flipped_v' (resolved via property getter) in:\n{:?}",
+        result.expression
+    );
+}
+
+// ── Object-return .unwrap() ───────────────────────────────────────────────────
+
+#[test]
+fn test_get_slide_collision_expression_contains_unwrap() {
+    // Return type is KinematicCollision2D (a class) → registry fallthrough appends .unwrap()
+    let result = RustGdextApiMap.map_method_call(
+        &character_body(),
+        "get_slide_collision",
+        &[InferredType::Int],
+    ).unwrap();
+    assert!(
+        result.expression.contains(".unwrap()"),
+        "expected '.unwrap()' for Option<Gd<T>> return in:\n{:?}", result.expression
+    );
+}
+
+#[test]
+fn test_get_parent_expression_contains_unwrap() {
+    // get_parent returns Node (a class) → .unwrap() appended
+    let result = RustGdextApiMap.map_method_call(&player(), "get_parent", &[]).unwrap();
+    assert!(
+        result.expression.contains(".unwrap()"),
+        "expected '.unwrap()' for Option<Gd<Node>> return in:\n{:?}", result.expression
+    );
+}
+
+// ── Vararg via is_vararg ──────────────────────────────────────────────────────
+
+#[test]
+fn test_emit_signal_expression_contains_slice_literal() {
+    // is_vararg: true → varargs collected into &[...] slice
+    let result = RustGdextApiMap.map_method_call(
+        &player(),
+        "emit_signal",
+        &[InferredType::GdString, InferredType::Int],
+    ).unwrap();
+    assert!(
+        result.expression.contains("&["),
+        "expected '&[' vararg slice in:\n{:?}", result.expression
+    );
+}
+
+// ── get_children: no iter_shared at call site ─────────────────────────────────
+
+#[test]
+fn test_get_children_returns_some() {
+    assert!(RustGdextApiMap.map_method_call(&player(), "get_children", &[]).is_some());
+}
+
+#[test]
+fn test_get_children_expression_does_not_contain_iter_shared() {
+    // .iter_shared() is now added by the for-loop codegen, not the method map
+    let result = RustGdextApiMap.map_method_call(&player(), "get_children", &[]).unwrap();
+    assert!(
+        !result.expression.contains("iter_shared"),
+        "unexpected 'iter_shared' in method map (should be in for-loop codegen):\n{:?}",
+        result.expression
     );
 }
