@@ -25,7 +25,7 @@ pub struct GeneratedSource {
     pub imports: Vec<String>,
     pub crate_deps: Vec<String>,
     /// External (registry) crate dependencies emitted as version deps in Cargo.toml,
-    /// e.g. `("gdext_coroutines", "0.1")` → `gdext_coroutines = "0.1"`.
+    /// e.g. `("gdext_coroutines", "1")` → `gdext_coroutines = "1"`.
     pub external_crate_deps: Vec<(String, String)>,
 }
 
@@ -2236,14 +2236,14 @@ impl<'a> Generator<'a> {
                     let n = n.clone();
                     if self.signal_names.contains(&n) {
                         self.add_import("use gdext_coroutines::prelude::*;".to_string());
-                        self.external_crate_deps.insert(("gdext_coroutines".to_string(), "0.2".to_string()));
+                        self.external_crate_deps.insert(("gdext_coroutines".to_string(), "1".to_string()));
                         return format!("co_await!(self.base().to_gd().{n}())");
                     }
                 }
                 // General case: co_await!(expr)
                 let inner = self.gen_expr(e);
                 self.add_import("use gdext_coroutines::prelude::*;".to_string());
-                self.external_crate_deps.insert(("gdext_coroutines".to_string(), "0.2".to_string()));
+                self.external_crate_deps.insert(("gdext_coroutines".to_string(), "1".to_string()));
                 format!("co_await!({inner})")
             }
             ExprKind::Ternary { condition, then_expr, else_expr } => {
