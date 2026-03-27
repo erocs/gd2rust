@@ -11,6 +11,7 @@ fn test_unannotated_node_produces_fatal_error() {
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &HashSet::new(),
+        &std::collections::HashMap::new(),
     );
     assert!(errors.iter().any(|e| e.is_fatal()));
     assert!(matches!(errors[0], CodegenError::UnannotatedNode { .. }));
@@ -27,6 +28,7 @@ fn test_generate_always_returns_generated_source_even_with_fatal_errors() {
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &HashSet::new(),
+        &std::collections::HashMap::new(),
     );
     assert!(errors.iter().any(|e| e.is_fatal()));
     // src must still be returned (struct is always present, even if unusable)

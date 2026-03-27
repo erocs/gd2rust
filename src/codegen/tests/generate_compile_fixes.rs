@@ -105,7 +105,7 @@ fn test_static_method_call_on_class_uses_double_colon() {
 #[test]
 fn test_instance_attribute_uses_getter_method() {
     let src = full_pipeline(
-        "extends Node\nfunc _ready():\n    var n: Node = get_node(NodePath(\"foo\"))\n    var vis = n.visible\n"
+        "extends Node\nfunc _ready():\n    var n: Node2D = get_node(NodePath(\"foo\"))\n    var vis = n.visible\n"
     );
     // `n.visible` on Gd<Node> must use is_visible() getter (not direct field access)
     assert!(
@@ -638,5 +638,254 @@ fn test_unhandled_input_event_param_is_gd_input_event() {
     assert!(
         src.source.contains("Gd<InputEvent>"),
         "unhandled_input event must be Gd<InputEvent>; got:\n{}", src.source
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// `is` operator on Gd<T> must use try_cast, not is_instance_of
+//
+// Real-world issue (bullet.gd / level.gd):
+//   `body.is_instance_of::<Enemy>()` was generated, but `is_instance_of` is
+//   not a method on `Gd<Node>` in gdext 0.4.x.  The correct pattern is
+//   `body.try_cast::<Enemy>().is_ok()`.
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_is_operator_generates_try_cast_not_is_instance_of() {
+    // `n is Node2D` must emit `try_cast::<Node2D>().is_ok()` so it compiles
+    // against gdext 0.4.x where `is_instance_of` is not a method on `Gd<T>`.
+    let src = full_pipeline(
+        "extends Node\nfunc check(n: Node) -> bool:\n    return n is Node2D\n"
+    );
+    assert!(
+        src.source.contains("try_cast"),
+        "expected try_cast for 'is' operator on Gd<T>; got:\n{}", src.source
+    );
+    assert!(
+        !src.source.contains("is_instance_of"),
+        "is_instance_of is not a method on Gd<T> in gdext 0.4.x; got:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_is_operator_try_cast_result_checked_with_is_ok() {
+    // The full generated pattern must be `try_cast::<T>().is_ok()`, not just try_cast alone.
+    let src = full_pipeline(
+        "extends Node\nfunc check(n: Node) -> bool:\n    return n is Node2D\n"
+    );
+    assert!(
+        src.source.contains("try_cast") && src.source.contains("is_ok"),
+        "expected try_cast(...).is_ok() pattern; got:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_is_not_operator_generates_negated_try_cast() {
+    // `n is not Node2D` must emit `!n.try_cast::<Node2D>().is_ok()`.
+    let src = full_pipeline(
+        "extends Node\nfunc check(n: Node) -> bool:\n    return n is not Node2D\n"
+    );
+    assert!(
+        src.source.contains("try_cast"),
+        "expected try_cast for 'is not' operator; got:\n{}", src.source
+    );
+    assert!(
+        src.source.contains('!'),
+        "expected negation '!' for 'is not'; got:\n{}", src.source
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Integer literals in float comparisons must become float literals
+//
+// Real-world issue (enemy.gd):
+//   `velocity.x == 0` — velocity.x is f32 but 0 is an integer literal.
+//   Rust rejects this with E0308 (mismatched types: f32 vs i32).
+//   The codegen must emit `== 0.0` when the LHS is known to be a float.
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_int_literal_in_float_eq_comparison_becomes_float_literal() {
+    // `velocity.x == 0` where velocity.x: f32 must emit `== 0.0`
+    let src = full_pipeline(
+        "extends CharacterBody2D\nfunc f():\n    if get_velocity().x == 0:\n        pass\n"
+    );
+    assert!(
+        src.source.contains("0.0"),
+        "integer 0 compared to f32 velocity component must become 0.0; got:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_int_literal_in_float_neq_comparison_becomes_float_literal() {
+    // `velocity.x != 0` likewise
+    let src = full_pipeline(
+        "extends CharacterBody2D\nfunc f():\n    if get_velocity().x != 0:\n        pass\n"
+    );
+    assert!(
+        src.source.contains("0.0"),
+        "integer 0 in float != comparison must become 0.0; got:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_int_literal_0_in_float_gt_comparison_becomes_float_literal() {
+    // `velocity.x > 0` likewise
+    let src = full_pipeline(
+        "extends CharacterBody2D\nfunc f():\n    if get_velocity().x > 0:\n        pass\n"
+    );
+    assert!(
+        src.source.contains("0.0"),
+        "integer 0 in float > comparison must become 0.0; got:\n{}", src.source
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tween enum prefix stripping — TRANS_/EASE_ abbreviated prefixes
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_tween_trans_linear_strips_trans_prefix() {
+    // Tween.TRANS_LINEAR → tween::TransitionType::LINEAR (not TRANS_LINEAR)
+    // Godot uses TRANS_ as the abbreviation prefix for TransitionType constants,
+    // but gdext strips it to just the variant name (LINEAR).
+    let src = full_pipeline(
+        "extends Node\nfunc _ready():\n    var t = Tween.TRANS_LINEAR\n"
+    );
+    assert!(
+        src.source.contains("TransitionType::LINEAR"),
+        "expected TransitionType::LINEAR (prefix stripped); got:\n{}", src.source
+    );
+    assert!(
+        !src.source.contains("TRANS_LINEAR"),
+        "TRANS_ prefix must be stripped from TransitionType; got:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_tween_ease_out_strips_ease_prefix() {
+    // Tween.EASE_OUT → tween::EaseType::OUT (not EASE_OUT)
+    let src = full_pipeline(
+        "extends Node\nfunc _ready():\n    var t = Tween.EASE_OUT\n"
+    );
+    assert!(
+        src.source.contains("EaseType::OUT"),
+        "expected EaseType::OUT (prefix stripped); got:\n{}", src.source
+    );
+    assert!(
+        !src.source.contains("EASE_OUT"),
+        "EASE_ prefix must be stripped from EaseType; got:\n{}", src.source
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// create_tween bare call → self.base_mut().create_tween()
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_create_tween_bare_call_maps_to_base_mut() {
+    // create_tween() with no receiver must map to self.base_mut().create_tween()
+    // (it's an inherited CanvasItem/Node method, not a free function).
+    let src = full_pipeline(
+        "extends Node\nfunc _ready():\n    var t = create_tween()\n"
+    );
+    assert!(
+        src.source.contains("self.base_mut().create_tween()"),
+        "bare create_tween() must map to self.base_mut().create_tween(); got:\n{}", src.source
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// modulate.a = 0.0 — inherited Color sub-field assignment
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_modulate_a_assignment_generates_get_set_modulate() {
+    // modulate.a = 0.0 (bare inherited CanvasItem property) must expand to the
+    // { let mut _v = self.base().get_modulate(); _v.a = ...; self.base_mut().set_modulate(_v) }
+    // pattern rather than failing as an undeclared variable `modulate`.
+    let src = full_pipeline(
+        "extends CanvasItem\nfunc _ready():\n    modulate.a = 0.0\n"
+    );
+    assert!(
+        src.source.contains("get_modulate()"),
+        "modulate.a assignment must call get_modulate(); got:\n{}", src.source
+    );
+    assert!(
+        src.source.contains("set_modulate"),
+        "modulate.a assignment must call set_modulate; got:\n{}", src.source
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// User-class method calls on Gd<T> — insert .bind_mut()
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_user_class_method_call_inserts_bind_mut() {
+    // Calling a user-defined #[func] method on a Gd<UserClass> requires
+    // .bind_mut() before the method call. Without it the method doesn't exist
+    // on Gd<T> directly.
+    // Load enemy.gd so the type inferrer recognises Enemy as a known class.
+    let registry = ClassRegistry::build(RegistryConfig::with_sources(vec![
+        PathBuf::from("tests/fixtures/enemy.gd"),
+    ])).unwrap();
+    let (tokens, _) = lex(
+        "extends Node\nfunc f(enemy: Enemy):\n    enemy.destroy()\n",
+        PathBuf::from("test.gd"),
+    );
+    let (ast, _) = parse(&tokens);
+    let infer_result = infer(ast, &registry);
+    // transpile_names must include BOTH the class name AND "ClassName::method_name" for
+    // each user-defined method, so codegen can distinguish user #[func] methods (which need
+    // bind_mut) from inherited Godot API methods (which must be called directly on Gd<T>).
+    let transpile_names = HashSet::from([
+        "Enemy".to_string(),
+        "Enemy::destroy".to_string(),
+    ]);
+    let (src, _) = generate(
+        &infer_result.file,
+        &infer_result.type_env,
+        &RustGdextTypeMap,
+        &RustGdextApiMap,
+        &transpile_names,
+    &std::collections::HashMap::new(),
+    );
+    assert!(
+        src.source.contains("bind_mut().destroy()"),
+        "user class method call must insert .bind_mut(); got:\n{}", src.source
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// change_scene_to_file — string arg must not use .into() (type ambiguity)
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_change_scene_to_file_string_literal_no_into() {
+    // change_scene_to_file("path") must NOT emit .into() on the string arg.
+    // &str.into() is ambiguous (Into<GString> vs Into<String> etc.).
+    // The &str satisfies AsArg<GString> directly without .into().
+    let src = full_pipeline(
+        "extends Node\nfunc _ready():\n    get_tree().change_scene_to_file(\"res://path.tscn\")\n"
+    );
+    assert!(
+        src.source.contains("change_scene_to_file("),
+        "expected change_scene_to_file call; got:\n{}", src.source
+    );
+    assert!(
+        !src.source.contains("change_scene_to_file(&"),
+        "change_scene_to_file must not receive &&str arg (no double-ref); got:\n{}", src.source
+    );
+}
+
+#[test]
+fn test_gstring_field_empty_default_becomes_gstring_new() {
+    let src = full_pipeline(
+        "class_name Player\nextends CharacterBody2D\n@export var action_suffix: String = \"\"\n"
+    );
+    assert!(
+        src.source.contains("GString::new()"),
+        "GdString field with empty default should become GString::new(); got:\n{}", src.source
     );
 }

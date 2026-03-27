@@ -170,6 +170,7 @@ fn test_inner_class_method_no_unsupported_construct_error() {
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &std::collections::HashSet::new(),
+    &std::collections::HashMap::new(),
     );
     let unsupported: Vec<_> = errors
         .iter()

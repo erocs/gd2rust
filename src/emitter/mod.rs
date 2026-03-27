@@ -252,6 +252,12 @@ pub fn emit(
     write_file(&gdextension_path, &manifest_content).map_err(|e| vec![e])?;
     written_files.push(PathBuf::from(&gdextension_filename));
 
+    // Collect which crates are referenced as dependencies by any other crate.
+    // Those crates need `rlib` in addition to `cdylib` so Rust can `use` their types.
+    let depended_on: std::collections::HashSet<String> = sources.iter()
+        .flat_map(|s| s.crate_deps.iter().map(|d| d.to_lowercase()))
+        .collect();
+
     // Per-class crate files
     for src in &sources {
         let raw_name = src.class_name.to_lowercase();
@@ -281,7 +287,8 @@ pub fn emit(
         written_files.push(PathBuf::from(format!("{crate_name}/src/lib.rs")));
 
         // Cargo.toml for class crate
-        let class_cargo_content = generate_class_cargo(&crate_name, &src.crate_deps, &src.external_crate_deps);
+        let is_depended_on = depended_on.contains(&crate_name);
+        let class_cargo_content = generate_class_cargo(&crate_name, &src.crate_deps, &src.external_crate_deps, is_depended_on);
         let class_cargo_path = crate_dir.join("Cargo.toml");
         write_file(&class_cargo_path, &class_cargo_content).map_err(|e| vec![e])?;
         written_files.push(PathBuf::from(format!("{crate_name}/Cargo.toml")));
@@ -357,14 +364,18 @@ fn generate_gdextension_manifest(compat_version: &str, platforms: &[Platform]) -
     s
 }
 
-fn generate_class_cargo(crate_name: &str, crate_deps: &[String], external_crate_deps: &[(String, String)]) -> String {
+fn generate_class_cargo(crate_name: &str, crate_deps: &[String], external_crate_deps: &[(String, String)], is_depended_on: bool) -> String {
     let mut s = String::new();
     s.push_str("[package]\n");
     s.push_str(&format!("name = \"{crate_name}\"\n"));
     s.push_str("version = \"0.1.0\"\n");
     s.push_str("edition = \"2021\"\n");
     s.push_str("\n[lib]\n");
-    s.push_str("crate-type = [\"cdylib\"]\n");
+    if is_depended_on {
+        s.push_str("crate-type = [\"cdylib\", \"rlib\"]\n");
+    } else {
+        s.push_str("crate-type = [\"cdylib\"]\n");
+    }
     s.push_str("\n[dependencies]\n");
     s.push_str("godot = { git = \"https://github.com/godot-rust/gdext\" }\n");
     for dep in crate_deps {

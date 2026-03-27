@@ -327,7 +327,7 @@ fn test_unary_not_in_if_condition_emits_bang() {
     );
     // class field `alive` → `self.alive` in method bodies
     assert!(
-        src.source.contains("!self.alive"),
+        src.source.contains("!(self.alive)") || src.source.contains("!self.alive"),
         "GDScript 'not x' should emit '!self.x' for class fields; source:\n{}", src.source
     );
 }

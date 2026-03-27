@@ -237,6 +237,9 @@ pub enum InferredType {
     Enum     { class: Option<String>, name: String },
     Bitfield { class: Option<String>, name: String },
 
+    // User-defined enum (declared in GDScript with `enum`)
+    UserEnum { name: String },
+
     // Object types
     Class(String),
     Optional(Box<InferredType>),

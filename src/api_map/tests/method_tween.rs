@@ -130,6 +130,50 @@ fn test_tween_set_ease_expression_contains_set_ease() {
     assert!(r.expression.contains("set_ease"), "expected 'set_ease' in: {:?}", r.expression);
 }
 
+// ── Tween::tween_property NodePath arg type awareness ────────────────────────
+
+#[test]
+fn test_tween_property_with_nodepath_arg_does_not_double_wrap() {
+    // When arg[1] is already NodePath (e.g. from a ^"..." literal), the template
+    // must NOT wrap it in &NodePath::from({1}) — that produces
+    // &NodePath::from(&NodePath::from("...")) which fails because
+    // NodePath: From<&NodePath> is not implemented in gdext.
+    let r = RustGdextApiMap.map_method_call(
+        &tween(),
+        "tween_property",
+        &[
+            InferredType::Class("Node".into()),
+            InferredType::NodePath,
+            InferredType::Variant,
+            InferredType::Float,
+        ],
+    ).unwrap();
+    assert!(
+        !r.expression.contains("NodePath::from({1})"),
+        "NodePath arg must not be re-wrapped in NodePath::from; got: {:?}", r.expression
+    );
+}
+
+#[test]
+fn test_tween_property_with_gstring_arg_wraps_in_nodepath_from() {
+    // When arg[1] is a GString/string, the template must wrap it in &NodePath::from(...)
+    // to convert the string property path to NodePath.
+    let r = RustGdextApiMap.map_method_call(
+        &tween(),
+        "tween_property",
+        &[
+            InferredType::Class("Node".into()),
+            InferredType::GdString,
+            InferredType::Variant,
+            InferredType::Float,
+        ],
+    ).unwrap();
+    assert!(
+        r.expression.contains("NodePath::from({1})"),
+        "GdString arg must be wrapped in &NodePath::from; got: {:?}", r.expression
+    );
+}
+
 // ── Tween::kill ──────────────────────────────────────────────────────────────
 
 #[test]

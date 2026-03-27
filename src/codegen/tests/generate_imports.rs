@@ -59,6 +59,19 @@ fn test_non_prelude_field_type_gets_use_import() {
 }
 
 #[test]
+fn test_onready_walrus_cast_type_gets_use_import() {
+    // `@onready var x := $Foo as AnimationPlayer` (walrus + cast, no explicit type hint)
+    // must still emit `use godot::classes::AnimationPlayer;`
+    let src = full_pipeline(
+        "extends Node\nclass_name Foo\n@onready var anim := $AnimationPlayer as AnimationPlayer\n"
+    );
+    assert!(
+        src.imports.iter().any(|i| i.contains("AnimationPlayer")),
+        "expected 'use godot::classes::AnimationPlayer' in imports: {:?}", src.imports
+    );
+}
+
+#[test]
 fn test_non_prelude_param_type_gets_use_import() {
     // InputEvent is not in godot::prelude::*
     let src = full_pipeline(

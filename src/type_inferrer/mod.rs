@@ -3,7 +3,7 @@
 //!
 //! See `docs/api/type-inferrer.md` for the full API specification.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use crate::ast::{
     File, Item, ClassVar, Func, Param, Const,
     Stmt, StmtKind, Expr, ExprKind, BinOp, UnaryOp, TypeExpr,
@@ -125,6 +125,8 @@ struct Inferrer<'a> {
     env_builder: TypeEnvBuilder,
     /// Stack of local variable scopes (one per nested block/function)
     local_scopes: Vec<HashMap<String, InferredType>>,
+    /// Names of enums declared in this file (user-defined enums)
+    local_enums: HashSet<String>,
 }
 
 impl<'a> Inferrer<'a> {
@@ -139,6 +141,7 @@ impl<'a> Inferrer<'a> {
             func_sigs: HashMap::new(),
             env_builder: TypeEnvBuilder::new(),
             local_scopes: vec![],
+            local_enums: HashSet::new(),
         }
     }
 
@@ -167,6 +170,14 @@ impl<'a> Inferrer<'a> {
         let is_tool = file.is_tool;
         let is_abstract = file.is_abstract;
         let is_static_unload = file.is_static_unload;
+
+        // Pre-pass 0: collect user-defined enum names so attribute access on them
+        // (e.g. State.WALKING) is typed as UserEnum rather than Variant.
+        for item in &file.items {
+            if let Item::Enum(e) = item {
+                self.local_enums.insert(e.name.value.clone());
+            }
+        }
 
         // Pre-pass 1: collect explicitly annotated function signatures
         for item in &file.items {
@@ -955,9 +966,19 @@ impl<'a> Inferrer<'a> {
         if matches!(name, "PI" | "TAU" | "INF" | "NAN") {
             return InferredType::Float;
         }
+        // User-defined enum names used as type-name receivers (e.g. State in State.WALKING)
+        if self.local_enums.contains(name) {
+            return InferredType::Class(name.to_string());
+        }
         // Type constructors / class names used as values (e.g. `Node.new()`, `NodePath`)
         if builtin_type(name).is_some() || self.registry.is_known(name) {
             return InferredType::Class(name.to_string());
+        }
+        // Inherited instance properties from the base class (e.g. velocity on CharacterBody2D)
+        if let Some(ref base_class) = self.extends.clone() {
+            if let Some(prop) = self.registry.resolve_property(base_class, name) {
+                return prop.ty.clone();
+            }
         }
         // Unknown — suppress error when we have an extends class (GDScript is dynamic)
         if self.extends.is_none() {
@@ -985,6 +1006,10 @@ impl<'a> Inferrer<'a> {
             _ => {}
         }
         if let InferredType::Class(class) = effective_ty {
+            // User-defined enum access (e.g. State.WALKING) — type is UserEnum
+            if self.local_enums.contains(class.as_str()) {
+                return InferredType::UserEnum { name: class.clone() };
+            }
             // Vector/Color class names used as values (e.g. from Vector3.ZERO attribute access)
             // also have float component fields
             if matches!(

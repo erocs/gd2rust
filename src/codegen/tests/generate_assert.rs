@@ -104,6 +104,7 @@ fn test_breakpoint_is_non_fatal_errors_only() {
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &std::collections::HashSet::new(),
+    &std::collections::HashMap::new(),
     );
     // Must have no fatal errors
     assert!(

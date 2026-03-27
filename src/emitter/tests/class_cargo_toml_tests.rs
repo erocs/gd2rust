@@ -139,6 +139,25 @@ fn test_non_coroutine_class_no_gdext_coroutines_in_cargo() {
 }
 
 #[test]
+fn test_depended_upon_crate_has_cdylib_and_rlib() {
+    // A crate that is a dependency of another must be compiled as both cdylib
+    // (for Godot to load) and rlib (so Rust can `use` its types).
+    // Without rlib, `use enemy::Enemy;` fails at compile time.
+    let dir = tempfile::tempdir().unwrap();
+    let sources = vec![
+        make_source_with_deps("Player", "", vec!["Enemy"]),
+        make_source("Enemy", ""),
+    ];
+    let config = EmitterConfig::for_test(dir.path().to_path_buf(), "proj");
+    emit(sources, config, "4.6.1").unwrap();
+    let cargo = std::fs::read_to_string(dir.path().join("enemy").join("Cargo.toml")).unwrap();
+    assert!(
+        cargo.contains("\"rlib\""),
+        "crate used as a dependency must include rlib in crate-type; got:\n{cargo}"
+    );
+}
+
+#[test]
 fn test_gdext_coroutines_dep_appears_exactly_once() {
     let dir = tempfile::tempdir().unwrap();
     // Even if ext_deps has duplicates, emitter must deduplicate

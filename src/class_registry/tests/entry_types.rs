@@ -130,7 +130,7 @@ fn test_method_entry_is_clone() {
 
 #[test]
 fn test_property_entry_fields() {
-    let p = PropertyEntry { name: "speed".into(), ty: InferredType::Float, is_readonly: false };
+    let p = PropertyEntry { name: "speed".into(), ty: InferredType::Float, getter_method: String::new(), setter_method: None, is_readonly: false };
     assert_eq!(p.name, "speed");
     assert_eq!(p.ty, InferredType::Float);
     assert!(!p.is_readonly);
@@ -138,13 +138,13 @@ fn test_property_entry_fields() {
 
 #[test]
 fn test_property_entry_readonly_flag() {
-    let p = PropertyEntry { name: "position".into(), ty: InferredType::Vector2, is_readonly: true };
+    let p = PropertyEntry { name: "position".into(), ty: InferredType::Vector2, getter_method: "get_position".into(), setter_method: None, is_readonly: true };
     assert!(p.is_readonly);
 }
 
 #[test]
 fn test_property_entry_is_clone() {
-    let p = PropertyEntry { name: "x".into(), ty: InferredType::Float, is_readonly: false };
+    let p = PropertyEntry { name: "x".into(), ty: InferredType::Float, getter_method: String::new(), setter_method: None, is_readonly: false };
     assert_eq!(p, p.clone());
 }
 

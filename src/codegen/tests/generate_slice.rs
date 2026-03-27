@@ -106,6 +106,7 @@ fn test_slice_assigned_to_var_compiles_without_fatal_error() {
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &std::collections::HashSet::new(),
+    &std::collections::HashMap::new(),
     );
     assert!(
         !errors.iter().any(|e| e.is_fatal()),

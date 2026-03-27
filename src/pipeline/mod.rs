@@ -85,23 +85,65 @@ impl Pipeline {
                 .collect()
         };
 
-        // Build the set of class names being transpiled (for codegen crate_deps).
-        let transpile_class_names: HashSet<String> = source_files.iter()
-            .filter(|p| transpile_set.contains(*p))
-            .filter_map(|p| {
-                let src = std::fs::read_to_string(p).ok()?;
-                // Quick scan for `class_name X` declaration.
-                for line in src.lines() {
-                    let trimmed = line.trim();
-                    if let Some(rest) = trimmed.strip_prefix("class_name") {
-                        let name = rest.trim().split_whitespace().next()?.to_string();
-                        return Some(name);
+        // Build the set of class names (and "ClassName::method_name" pairs) being transpiled.
+        // Class names are used for crate_deps; method pairs let codegen distinguish
+        // user-defined #[func] methods (which need bind_mut) from inherited Godot API methods.
+        // Also build user_class_parents: class_name → extends for resolving native base classes.
+        let mut transpile_class_names: HashSet<String> = HashSet::new();
+        let mut user_class_parents: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        for path in source_files.iter().filter(|p| transpile_set.contains(*p)) {
+            let Ok(src) = std::fs::read_to_string(path) else { continue; };
+            let mut class_name: Option<String> = None;
+            let mut extends_name: Option<String> = None;
+            let indent_depth: usize = 0; // track only top-level funcs
+            for line in src.lines() {
+                let trimmed = line.trim();
+                // Detect class_name declaration.
+                if let Some(rest) = trimmed.strip_prefix("class_name") {
+                    if let Some(name) = rest.trim().split_whitespace().next() {
+                        class_name = Some(name.to_string());
+                        transpile_class_names.insert(name.to_string());
                     }
                 }
-                // Fallback: use file stem.
-                p.file_stem()?.to_str().map(|s| s.to_string())
-            })
-            .collect();
+                // Detect extends declaration (top-level, unindented).
+                if !line.starts_with(' ') && !line.starts_with('\t') {
+                    if let Some(rest) = trimmed.strip_prefix("extends ").or_else(|| trimmed.strip_prefix("extends\t")) {
+                        if let Some(parent) = rest.trim().split_whitespace().next() {
+                            extends_name = Some(parent.to_string());
+                        }
+                    }
+                }
+                // Detect top-level func declarations (only unindented = class body methods).
+                // GDScript top-level funcs start at column 0 with "func ".
+                let _ = indent_depth;
+                if !line.starts_with(' ') && !line.starts_with('\t') {
+                    let func_prefix = trimmed.strip_prefix("func ")
+                        .or_else(|| trimmed.strip_prefix("func\t"));
+                    if let Some(rest) = func_prefix {
+                        if let Some(raw_name) = rest.split('(').next().map(|s| s.trim()) {
+                            // Strip leading underscores (GDScript virtual methods use _ready etc.)
+                            let method_name = raw_name.trim_start_matches('_');
+                            if !method_name.is_empty() {
+                                if let Some(cn) = &class_name {
+                                    transpile_class_names.insert(format!("{cn}::{raw_name}"));
+                                    transpile_class_names.insert(format!("{cn}::{method_name}"));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Fallback: if no class_name found, use file stem.
+            if class_name.is_none() {
+                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    transpile_class_names.insert(stem.to_string());
+                }
+            }
+            // Record user class parent if both class_name and extends were found.
+            if let (Some(cn), Some(parent)) = (class_name, extends_name) {
+                user_class_parents.insert(cn, parent);
+            }
+        }
 
         // Stage 2–4: For each file to transpile, lex → parse → infer → codegen.
         let mut generated_sources = Vec::new();
@@ -162,6 +204,7 @@ impl Pipeline {
                 self.type_map.as_ref(),
                 self.api_map.as_ref(),
                 &transpile_class_names,
+                &user_class_parents,
             );
 
             for e in codegen_errors {

@@ -46,6 +46,10 @@ pub struct MethodEntry {
 pub struct PropertyEntry {
     pub name: String,
     pub ty: InferredType,
+    /// Getter method name from the Godot API (e.g. "is_visible" for the `visible` property).
+    pub getter_method: String,
+    /// Setter method name from the Godot API (None = property is read-only).
+    pub setter_method: Option<String>,
     pub is_readonly: bool,
 }
 
@@ -324,6 +328,24 @@ impl ClassRegistry {
             .find_map(|e| e.properties.iter().find(|p| p.name == prop))
     }
 
+    /// Returns the getter call string (e.g. `"get_velocity()"`) for a property of
+    /// `class` (or any ancestor), or `None` if the property is unknown.
+    pub fn resolve_property_getter(&self, class: &str, prop: &str) -> Option<String> {
+        let entry = self.resolve_property(class, prop)?;
+        if entry.getter_method.is_empty() {
+            None
+        } else {
+            Some(format!("{}()", entry.getter_method))
+        }
+    }
+
+    /// Returns the setter method name (e.g. `"set_velocity"`) for a property of
+    /// `class` (or any ancestor), or `None` if the property is unknown or read-only.
+    pub fn resolve_property_setter(&self, class: &str, prop: &str) -> Option<String> {
+        let entry = self.resolve_property(class, prop)?;
+        entry.setter_method.clone().filter(|s| !s.is_empty())
+    }
+
     pub fn resolve_signal(&self, class: &str, signal: &str) -> Option<&SignalEntry> {
         self.inheritance_chain(class)
             .into_iter()
@@ -517,11 +539,21 @@ fn parse_api_json(
             .as_array()
             .unwrap_or(&vec![])
             .iter()
-            .map(|p| PropertyEntry {
-                name: p["name"].as_str().unwrap_or("").to_string(),
-                ty: parse_godot_type(p["type"].as_str().unwrap_or("")),
-                is_readonly: p.get("setter")
-                    .map_or(true, |s| s.as_str().map_or(true, |s| s.is_empty())),
+            .map(|p| {
+                let setter_method = p.get("setter")
+                    .and_then(|s| s.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
+                PropertyEntry {
+                    name: p["name"].as_str().unwrap_or("").to_string(),
+                    ty: parse_godot_type(p["type"].as_str().unwrap_or("")),
+                    getter_method: p.get("getter")
+                        .and_then(|g| g.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    is_readonly: setter_method.is_none(),
+                    setter_method,
+                }
             })
             .collect();
 
@@ -622,6 +654,8 @@ fn scan_gd_file_full(file: &PathBuf, content: &str) -> Option<ClassEntry> {
                 Some(PropertyEntry {
                     name: var.name.value.clone(),
                     ty,
+                    getter_method: String::new(),
+                    setter_method: None,
                     is_readonly: false,
                 })
             } else {

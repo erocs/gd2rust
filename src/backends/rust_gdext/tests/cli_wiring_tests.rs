@@ -23,6 +23,7 @@ fn test_rust_gdext_pipeline_processes_simple_class() {
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &HashSet::new(),
+        &std::collections::HashMap::new(),
     );
     assert!(!errors.iter().any(|e| e.is_fatal()), "fatal errors: {:?}", errors);
     assert!(gen.source.contains("MyClass"), "expected 'MyClass' in output");

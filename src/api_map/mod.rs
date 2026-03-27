@@ -130,6 +130,18 @@ pub trait ApiMap: Send + Sync {
         let _ = (receiver_type, prop, receiver_str, val_str);
         None
     }
+
+    /// Returns the getter call string (e.g. `"get_velocity()"`) for a named property
+    /// of `class` (walking the Godot inheritance chain), or `None` if unknown.
+    fn resolve_property_getter(&self, _class: &str, _prop: &str) -> Option<String> {
+        None
+    }
+
+    /// Returns the setter method name (e.g. `"set_velocity"`) for a named property
+    /// of `class` (walking the Godot inheritance chain), or `None` if unknown or read-only.
+    fn resolve_property_setter(&self, _class: &str, _prop: &str) -> Option<String> {
+        None
+    }
 }
 
 #[cfg(test)]

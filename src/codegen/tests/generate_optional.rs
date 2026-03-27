@@ -121,6 +121,7 @@ fn test_is_narrowing_in_if_no_fatal_error() {
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &std::collections::HashSet::new(),
+    &std::collections::HashMap::new(),
     );
     assert!(
         !errors.iter().any(|e| e.is_fatal()),
@@ -148,6 +149,7 @@ fn test_optional_field_with_null_check_no_fatal_error() {
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &std::collections::HashSet::new(),
+    &std::collections::HashMap::new(),
     );
     assert!(
         !errors.iter().any(|e| e.is_fatal()),

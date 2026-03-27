@@ -79,13 +79,13 @@ fn test_not_in_operator_emits_not_contains() {
 // ── Is ─────────────────────────────────────────────────────────────────────────
 
 #[test]
-fn test_is_operator_emits_is_instance_of() {
+fn test_is_operator_emits_try_cast() {
     let src = full_pipeline(
         "extends Node\nfunc check(n: Node) -> bool:\n    return n is Node\n"
     );
     assert!(
-        src.source.contains("is_instance_of"),
-        "expected 'is_instance_of' in source:\n{}", src.source
+        src.source.contains("try_cast"),
+        "expected 'try_cast' in source:\n{}", src.source
     );
 }
 
@@ -103,13 +103,13 @@ fn test_is_operator_does_not_emit_todo() {
 // ── IsNot ──────────────────────────────────────────────────────────────────────
 
 #[test]
-fn test_is_not_operator_emits_negated_is_instance_of() {
+fn test_is_not_operator_emits_negated_try_cast() {
     let src = full_pipeline(
         "extends Node\nfunc check(n: Node) -> bool:\n    return n is not Node\n"
     );
     assert!(
-        src.source.contains("is_instance_of"),
-        "expected 'is_instance_of' in source:\n{}", src.source
+        src.source.contains("try_cast"),
+        "expected 'try_cast' in source:\n{}", src.source
     );
     assert!(
         src.source.contains('!'),

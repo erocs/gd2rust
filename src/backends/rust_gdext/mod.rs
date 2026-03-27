@@ -90,6 +90,9 @@ impl TypeMap for RustGdextTypeMap {
                 format!("godot::global::{name}"),
             InferredType::Bitfield { class: Some(class), name } =>
                 format!("godot::classes::{}::{name}", to_snake_case(class)),
+
+            // User-defined enum: maps directly to the enum name
+            InferredType::UserEnum { name } => name.clone(),
         }
     }
 }
@@ -144,20 +147,10 @@ fn fmt_macro(macro_name: &str, args: &[InferredType]) -> String {
 }
 
 /// Build an `Input::singleton().method(args, ...)` expression.
-/// StringName args are passed by reference (`&{i}`) because `AsArg<StringName>`
-/// is implemented for `&StringName`, not owned `StringName`.
+/// StringName args are passed by reference via arg_exprs auto-& in the codegen;
+/// do NOT add an extra & here to avoid &&str for string literal args.
 fn input_singleton_call(method: &str, arg_types: &[InferredType]) -> MappedCall {
-    let args: Vec<String> = arg_types
-        .iter()
-        .enumerate()
-        .map(|(i, ty)| {
-            if matches!(ty, InferredType::StringName) {
-                format!("&{{{i}}}")
-            } else {
-                format!("{{{i}}}")
-            }
-        })
-        .collect();
+    let args: Vec<String> = (0..arg_types.len()).map(|i| format!("{{{i}}}")).collect();
     MappedCall::new(format!("Input::singleton().{method}({})", args.join(", ")))
 }
 
@@ -220,6 +213,7 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
         ("get_name",           "self.base().get_name()"),
         ("find_child",         "self.base().find_child({0}.into())"),
         ("get_child_count",    "self.base().get_child_count()"),
+        ("get_children",       "self.base().get_children().iter_shared()"),
         ("get_child",          "self.base().get_child({0})"),
         ("duplicate",          "self.base().duplicate_node()"),
         ("is_inside_tree",     "self.base().is_inside_tree()"),
@@ -327,6 +321,8 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
         ("get_camera_transform",    "self.base().get_camera_transform()"),
         ("project_ray_origin",      "self.base().project_ray_origin({0})"),
         ("project_ray_normal",      "self.base().project_ray_normal({0})"),
+        // ── Tween creation ────────────────────────────────────────────────────
+        ("create_tween",            "self.base_mut().create_tween()"),
     ], method)
 }
 
@@ -458,7 +454,7 @@ fn map_audio_player_method(method: &str, _: &[InferredType]) -> Option<MappedCal
 /// Map SceneTree method calls (accessed via get_tree(), not a Node self-method).
 fn map_scene_tree_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
     table_lookup(&[
-        ("change_scene_to_file",   "{self}.change_scene_to_file({0}.into())"),
+        ("change_scene_to_file",   "{self}.change_scene_to_file({0})"),
         ("change_scene_to_packed", "{self}.change_scene_to_packed({0})"),
         ("create_tween",           "{self}.create_tween()"),
         ("get_root",               "{self}.get_root().unwrap()"),
@@ -699,34 +695,69 @@ fn map_packed_byte_array_method(method: &str, _: &[InferredType]) -> Option<Mapp
 }
 
 /// Map Timer method calls.
-fn map_timer_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+fn map_timer_method(method: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
+    if method == "start" {
+        // gdext Timer::start() takes no required args; optional duration uses start_ex().
+        return Some(if arg_types.is_empty() {
+            MappedCall::new("{self}.start()")
+        } else {
+            MappedCall::new("{self}.start_ex().time_sec({0} as f64).done()")
+        });
+    }
     table_lookup(&[
         ("is_stopped", "{self}.is_stopped()"),
-        ("start",      "{self}.start({0})"),
         ("stop",       "{self}.stop()"),
     ], method)
 }
 
 /// Map AnimationPlayer method calls.
-fn map_animation_player_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+fn map_animation_player_method(method: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
+    if method == "play" && !arg_types.is_empty() {
+        // gdext 0.4.x: play() takes no required args; named animation uses play_ex() builder.
+        // - GdString arg ({0} = &gstring): needs explicit From conversion since &GString: AsArg<StringName>
+        //   is not implemented, but StringName: From<&GString> is.
+        // - StringName/&str arg ({0} = &name or "literal"): passes directly as AsArg<StringName>.
+        // play_ex().name() takes impl AsArg<StringName>.
+        // StringName: ToGodot with Pass=ByRef → &StringName implements AsArg<StringName>.
+        // - GdString arg: {0} is &GString; convert via &StringName::from(&gstring).
+        // - StringName arg: {0} is already &StringName — pass directly.
+        let template = if matches!(arg_types[0], InferredType::GdString) {
+            "{self}.play_ex().name(&StringName::from({0})).done()"
+        } else {
+            "{self}.play_ex().name({0}).done()"
+        };
+        return Some(MappedCall::new(template));
+    }
     table_lookup(&[
         ("get_current_animation", "{self}.get_current_animation()"),
         ("is_playing",            "{self}.is_playing()"),
-        ("play",                  "{self}.play({0}.into())"),
-        ("seek",                  "{self}.seek({0}, false)"),
+        // gdext 0.4.x: seek(seconds: f64) — one required arg only; update/update_only are optional.
+        ("seek",                  "{self}.seek({0})"),
         ("stop",                  "{self}.stop()"),
     ], method)
 }
 
 /// Map Tween method calls.
-fn map_tween_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
+fn map_tween_method(method: &str, arg_types: &[InferredType]) -> Option<MappedCall> {
+    if method == "tween_property" {
+        // arg[1] is the property path. When it is already a NodePath (e.g. from a ^"..." literal),
+        // the codegen auto-prepends & making it &NodePath — pass through as {1} directly.
+        // For non-NodePath types the arg needs wrapping in &NodePath::from({1}).
+        let path_expr = if arg_types.get(1) == Some(&InferredType::NodePath) {
+            "{1}"
+        } else {
+            "&NodePath::from({1})"
+        };
+        let template = format!("{{self}}.tween_property({{0}}, {path_expr}, &{{2}}.to_variant(), {{3}})");
+        return Some(MappedCall::new(template));
+    }
     table_lookup(&[
-        ("kill",            "{self}.stop()"),
-        ("set_ease",        "{self}.set_ease({0})"),
-        ("set_parallel",    "{self}.set_parallel(true)"),
-        ("set_trans",       "{self}.set_trans({0})"),
-        ("tween_method",    "{self}.tween_method({0}, {1}.to_variant(), {2}.to_variant(), {3})"),
-        ("tween_property",  "{self}.tween_property({0}, &NodePath::from({1}), {2}.to_variant(), {3})"),
+        ("kill",             "{self}.stop()"),
+        ("set_ease",         "{self}.set_ease({0})"),
+        ("set_parallel",     "{self}.set_parallel(true)"),
+        ("set_trans",        "{self}.set_trans({0})"),
+        ("tween_callback",   "{self}.tween_callback(&self.base().callable(\"{0}\"))"),
+        ("tween_method",     "{self}.tween_method({0}, {1}.to_variant(), {2}.to_variant(), {3})"),
     ], method)
 }
 
@@ -859,9 +890,9 @@ impl ApiMap for RustGdextApiMap {
             ("fposmod",          "{0}.rem_euclid({1})"),
             ("inverse_lerp",     "({2} - {0}) / ({1} - {0})"),
             ("is_equal_approx",  "({0} - {1}).abs() <= f64::EPSILON"),
-            ("is_zero_approx",   "{0}.abs() <= f64::EPSILON"),
+            ("is_zero_approx",   "({0} as f64).abs() <= f64::EPSILON"),
             // type conversion
-            ("str",              "{0}.to_string()"),
+            ("str",              "GString::from({0}.to_string().as_str())"),
             ("int",              "{0} as i64"),
             ("float",            "{0} as f64"),
             ("typeof",           "{0}.get_type()"),
@@ -882,7 +913,7 @@ impl ApiMap for RustGdextApiMap {
             ("var_to_str",       "godot::global::var_to_str({0})"),
             ("str_to_var",       "godot::global::str_to_var({0})"),
             ("posmod",              "{0}.rem_euclid({1})"),
-            ("move_toward",         "godot::global::move_toward({0}, {1}, {2})"),
+            ("move_toward",         "godot::global::move_toward(({0}) as f64, ({1}) as f64, ({2}) as f64)"),
             ("pingpong",            "godot::global::pingpong({0}, {1})"),
             ("cubic_interpolate",   "godot::global::cubic_interpolate({0}, {1}, {2}, {3}, {4})"),
             ("bezier_interpolate",  "godot::global::bezier_interpolate({0}, {1}, {2}, {3}, {4})"),
@@ -906,7 +937,7 @@ impl ApiMap for RustGdextApiMap {
             ("roundi",   "{0}.round() as i64"),
             ("clampf",   "{0}.clamp({1}, {2})"),
             ("clampi",   "{0}.clamp({1}, {2})"),
-            ("minf",     "{0}.min({1})"),
+            ("minf",     "({0} as f64).min({1} as f64)"),
             ("mini",     "{0}.min({1})"),
             ("maxf",     "{0}.max({1})"),
             ("maxi",     "{0}.max({1})"),
@@ -934,12 +965,15 @@ impl ApiMap for RustGdextApiMap {
             ("randomize",             "/* TODO: randomize() - use godot::global::randomize() instead */"),
             ("bytes_to_var_with_objects", "godot::global::bytes_to_var_with_objects({0})"),
             // Fix B — GDScript constructor calls → Rust ::new() / from_*()
-            ("Vector2",   "Vector2::new({0}, {1})"),
-            ("Vector2i",  "Vector2i::new({0}, {1})"),
-            ("Vector3",   "Vector3::new({0}, {1}, {2})"),
-            ("Vector3i",  "Vector3i::new({0}, {1}, {2})"),
-            ("Vector4",   "Vector4::new({0}, {1}, {2}, {3})"),
-            ("Vector4i",  "Vector4i::new({0}, {1}, {2}, {3})"),
+            // Vector2/3/4 components are f32 in gdext; GDScript floats are f64 — cast required.
+            // Wrap args in () to avoid operator-precedence bugs (e.g. `a * b as f32` = `a * (b as f32)`).
+            // Vector2i/3i/4i components are i32; GDScript ints are i64 — cast required.
+            ("Vector2",   "Vector2::new(({0}) as f32, ({1}) as f32)"),
+            ("Vector2i",  "Vector2i::new(({0}) as i32, ({1}) as i32)"),
+            ("Vector3",   "Vector3::new(({0}) as f32, ({1}) as f32, ({2}) as f32)"),
+            ("Vector3i",  "Vector3i::new(({0}) as i32, ({1}) as i32, ({2}) as i32)"),
+            ("Vector4",   "Vector4::new(({0}) as f32, ({1}) as f32, ({2}) as f32, ({3}) as f32)"),
+            ("Vector4i",  "Vector4i::new(({0}) as i32, ({1}) as i32, ({2}) as i32, ({3}) as i32)"),
             ("Color",     "Color::from_rgba({0}, {1}, {2}, {3})"),
             ("Basis",     "Basis::from_cols({0}, {1}, {2})"),
             ("NodePath",  "NodePath::from({0})"),
@@ -955,6 +989,12 @@ impl ApiMap for RustGdextApiMap {
         // Input singleton methods
         if let InferredType::Class(class) = receiver_type {
             if class == "Input" && INPUT_SINGLETON_METHODS.contains(&method) {
+                // get_axis and get_action_strength return f32 in gdext; cast to f64 to match
+                // GDScript's float semantics so the result can be used in f64 arithmetic.
+                if matches!(method, "get_axis" | "get_action_strength") {
+                    let args: Vec<String> = (0..arg_types.len()).map(|i| format!("{{{i}}}")).collect();
+                    return Some(MappedCall::new(format!("Input::singleton().{method}({}) as f64", args.join(", "))));
+                }
                 return Some(input_singleton_call(method, arg_types));
             }
         }
@@ -1159,15 +1199,17 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // InputEvent methods — StringName args need & prefix
+        // InputEvent methods — arg is StringName; arg_exprs auto-& handles refs for variables,
+        // and string literals are already &str which satisfies AsArg<StringName> directly.
+        // Do NOT add an extra & here as that would produce &&str for string literal args.
         if let InferredType::Class(class) = receiver_type {
             if class.contains("InputEvent") {
                 let mc = match method {
-                    "is_action_pressed"      => Some(MappedCall::new("{self}.is_action_pressed(&{0})")),
-                    "is_action_just_pressed" => Some(MappedCall::new("{self}.is_action_just_pressed(&{0})")),
-                    "is_action_released"     => Some(MappedCall::new("{self}.is_action_released(&{0})")),
-                    "is_action_just_released"=> Some(MappedCall::new("{self}.is_action_just_released(&{0})")),
-                    "is_action"              => Some(MappedCall::new("{self}.is_action(&{0})")),
+                    "is_action_pressed"      => Some(MappedCall::new("{self}.is_action_pressed({0})")),
+                    "is_action_just_pressed" => Some(MappedCall::new("{self}.is_action_just_pressed({0})")),
+                    "is_action_released"     => Some(MappedCall::new("{self}.is_action_released({0})")),
+                    "is_action_just_released"=> Some(MappedCall::new("{self}.is_action_just_released({0})")),
+                    "is_action"              => Some(MappedCall::new("{self}.is_action({0})")),
                     _ => None,
                 };
                 if let Some(mc) = mc { return Some(mc); }
@@ -1233,6 +1275,22 @@ impl ApiMap for RustGdextApiMap {
         val_str: &str,
     ) -> Option<String> {
         if let InferredType::Class(class) = receiver_type {
+            // Control anchor properties: anchor_bottom/top/left/right → set_anchor(Side, value).
+            // gdext exposes set_anchor(side, anchor, keep_offsets, push_opposite_anchor).
+            if builtin_registry().is_subclass_of(class, "Control") || class == "Control" {
+                let side = match prop {
+                    "anchor_bottom" => Some("BOTTOM"),
+                    "anchor_top"    => Some("TOP"),
+                    "anchor_left"   => Some("LEFT"),
+                    "anchor_right"  => Some("RIGHT"),
+                    _ => None,
+                };
+                if let Some(side_name) = side {
+                    return Some(format!(
+                        "{receiver_str}.set_anchor(godot::builtin::Side::{side_name}, {val_str})"
+                    ));
+                }
+            }
             // Light3D and subclasses use set_param(Param::ENERGY, value) for light_energy,
             // not a direct set_light_energy() method.
             if builtin_registry().is_subclass_of(class, "Light3D") {
@@ -1250,6 +1308,14 @@ impl ApiMap for RustGdextApiMap {
             }
         }
         None
+    }
+
+    fn resolve_property_getter(&self, class: &str, prop: &str) -> Option<String> {
+        builtin_registry().resolve_property_getter(class, prop)
+    }
+
+    fn resolve_property_setter(&self, class: &str, prop: &str) -> Option<String> {
+        builtin_registry().resolve_property_setter(class, prop)
     }
 }
 

@@ -46,12 +46,13 @@ fn main() {
     use gd2rust::pipeline::PipelineConfig;
     use gd2rust::backends::rust_gdext::rust_gdext_pipeline;
 
-    let mut registry_config = RegistryConfig {
+    let files = gd2rust::expand_input_paths(&args.files);
+
+    let registry_config = RegistryConfig {
         builtin_db: args.godot_api,
         extension_apis: args.extension_api,
-        source_files: args.files.clone(),
+        source_files: files.clone(),
     };
-    registry_config.source_files = args.files.clone();
 
     let emitter_config = EmitterConfig {
         output_dir: args.output.clone(),
@@ -62,7 +63,7 @@ fn main() {
 
     let config = PipelineConfig {
         registry_config,
-        transpile_files: args.files,
+        transpile_files: files,
         emitter_config,
     };
 

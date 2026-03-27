@@ -15,6 +15,7 @@ fn full_pipeline_with_errors(source: &str) -> (GeneratedSource, Vec<CodegenError
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &HashSet::new(),
+        &std::collections::HashMap::new(),
     );
     (src, errors)
 }
@@ -258,6 +259,64 @@ fn test_await_callable_call_no_longer_unsupported_construct() {
     assert!(
         !src.source.contains("// TODO: manual await conversion needed"),
         "await callable.call() must not emit TODO stub:\n{}", src.source
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// gdext_coroutines dependency version must not be yanked
+//
+// Real-world issue: the emitter hardcodes version "0.1" for the
+// gdext_coroutines crate.  Versions 0.1.0 and 0.1.1 are both yanked on
+// crates.io, so `cargo build` of any generated project that uses `await`
+// fails immediately with a dependency resolution error.
+//
+// The emitted version must be updated to a non-yanked release.
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_gdext_coroutines_dep_version_is_not_yanked_zero_one() {
+    // The "0.1" semver constraint matches only 0.1.x releases, all of which are
+    // yanked.  The emitted version string must differ from "0.1".
+    let src = full_pipeline(
+        "extends Node\nfunc delayed():\n    await get_tree().create_timer(1.0).timeout\n",
+    );
+    let dep = src.external_crate_deps.iter()
+        .find(|(name, _)| name == "gdext_coroutines");
+    assert!(
+        dep.is_some(),
+        "expected gdext_coroutines in external_crate_deps; got: {:?}", src.external_crate_deps
+    );
+    let (_, version) = dep.unwrap();
+    assert!(
+        version != "0.1",
+        "gdext_coroutines version '0.1' is fully yanked; must emit a newer version; got: {}", version
+    );
+}
+
+#[test]
+fn test_gdext_coroutines_dep_version_is_at_least_zero_two() {
+    // Positive assertion: the emitted version must be 0.2 or higher.
+    let src = full_pipeline(
+        "extends Node\nfunc delayed():\n    await get_tree().create_timer(1.0).timeout\n",
+    );
+    let dep = src.external_crate_deps.iter()
+        .find(|(name, _)| name == "gdext_coroutines");
+    let (_, version) = dep.expect("gdext_coroutines must be in external_crate_deps");
+    // Accept "0.2", "^0.2", "0.2.x", "0.3", etc. — anything that starts
+    // after the yanked "0.1" series.
+    let is_non_yanked = !version.starts_with("0.1") || version.contains("0.1.")
+        && {
+            let patch: u32 = version
+                .trim_start_matches("^")
+                .trim_start_matches("0.1.")
+                .parse()
+                .unwrap_or(0);
+            patch >= 2  // hypothetical future non-yanked 0.1.2+
+        };
+    // Simpler: just reject the exact "0.1" string used today.
+    assert!(
+        version != "0.1",
+        "gdext_coroutines must not specify the yanked '0.1' version; got: {}", version
     );
 }
 

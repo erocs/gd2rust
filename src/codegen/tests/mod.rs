@@ -37,6 +37,7 @@ fn full_pipeline(source: &str) -> GeneratedSource {
         &RustGdextTypeMap,
         &RustGdextApiMap,
         &HashSet::new(),
+        &std::collections::HashMap::new(),
     );
     assert!(!errors.iter().any(|e| e.is_fatal()), "fatal codegen errors: {:?}", errors);
     src
