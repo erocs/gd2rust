@@ -240,15 +240,15 @@ fn test_get_vector_expression_no_into() {
 }
 
 #[test]
-fn test_input_receiver_unknown_singleton_method_falls_through_to_node_method() {
-    // Class("Input") + a node self-method → fallthrough, returns Some
+fn test_input_receiver_node_method_not_in_input_api_returns_none() {
+    // queue_free is not part of the Input API; Input is not a Node, so no node self-method
+    // fallthrough applies. The result should be None.
     let result = RustGdextApiMap.map_method_call(
         &input(),
         "queue_free",
         &[],
     );
-    assert!(result.is_some(), "queue_free on Input receiver should fall through to node self-method");
-    assert!(result.unwrap().expression.contains("self.base_mut()"));
+    assert!(result.is_none(), "queue_free on Input receiver should return None (Input is not a Node)");
 }
 
 #[test]

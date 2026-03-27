@@ -11,10 +11,10 @@ fn test_unknown_method_on_class_returns_none() {
 
 #[test]
 fn test_unknown_method_on_input_returns_none() {
-    // A method that doesn't exist on Input returns None
+    // A method not present in the Input API returns None (no singleton dispatch for Input)
     assert!(RustGdextApiMap.map_method_call(
         &InferredType::Class("Input".into()),
-        "nonexistent_method",
+        "xyzzy_not_a_real_method",
         &[],
     ).is_none());
 }

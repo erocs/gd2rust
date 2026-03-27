@@ -60,24 +60,16 @@ fn test_is_mouse_button_pressed_expression_uses_input_singleton() {
 }
 
 // ── get_mouse_position ────────────────────────────────────────────────────────
+// Note: get_mouse_position was removed from the Input class in Godot 4.x.
+// Use Viewport.get_mouse_position() instead. We expect None here.
 
 #[test]
-fn test_get_mouse_position_returns_some() {
+fn test_get_mouse_position_not_in_input_api_returns_none() {
     assert!(
         RustGdextApiMap
             .map_method_call(&input(), "get_mouse_position", &[])
-            .is_some()
-    );
-}
-
-#[test]
-fn test_get_mouse_position_expression_contains_method() {
-    let r = RustGdextApiMap
-        .map_method_call(&input(), "get_mouse_position", &[])
-        .unwrap();
-    assert!(
-        r.expression.contains("get_mouse_position"),
-        "expected 'get_mouse_position' in: {:?}", r.expression
+            .is_none(),
+        "get_mouse_position is not in the Input API in Godot 4.6"
     );
 }
 
@@ -126,9 +118,11 @@ fn test_get_last_mouse_velocity_expression_contains_method() {
 }
 
 // ── set_action_deadzone ───────────────────────────────────────────────────────
+// Note: set_action_deadzone was removed from Input in Godot 4.x.
+// Use InputMap.action_set_deadzone() instead. We expect None here.
 
 #[test]
-fn test_set_action_deadzone_returns_some() {
+fn test_set_action_deadzone_not_in_input_api_returns_none() {
     assert!(
         RustGdextApiMap
             .map_method_call(
@@ -136,22 +130,8 @@ fn test_set_action_deadzone_returns_some() {
                 "set_action_deadzone",
                 &[InferredType::GdString, InferredType::Float]
             )
-            .is_some()
-    );
-}
-
-#[test]
-fn test_set_action_deadzone_expression_contains_method() {
-    let r = RustGdextApiMap
-        .map_method_call(
-            &input(),
-            "set_action_deadzone",
-            &[InferredType::GdString, InferredType::Float],
-        )
-        .unwrap();
-    assert!(
-        r.expression.contains("set_action_deadzone"),
-        "expected 'set_action_deadzone' in: {:?}", r.expression
+            .is_none(),
+        "set_action_deadzone is not in the Input API in Godot 4.6"
     );
 }
 
@@ -162,7 +142,6 @@ fn test_all_extended_input_methods_use_singleton() {
     let cases: &[(&str, &[InferredType])] = &[
         ("is_key_pressed",           &[InferredType::Int]),
         ("is_mouse_button_pressed",  &[InferredType::Int]),
-        ("get_mouse_position",       &[]),
         ("get_last_mouse_velocity",  &[]),
     ];
     for (method, args) in cases {

@@ -154,23 +154,6 @@ fn input_singleton_call(method: &str, arg_types: &[InferredType]) -> MappedCall 
     MappedCall::new(format!("Input::singleton().{method}({})", args.join(", ")))
 }
 
-/// Known Input singleton method names.
-const INPUT_SINGLETON_METHODS: &[&str] = &[
-    "is_action_pressed",
-    "is_action_just_pressed",
-    "is_action_just_released",
-    "is_action_released",
-    "get_action_strength",
-    "get_axis",
-    "get_vector",
-    "is_anything_pressed",
-    "is_key_pressed",
-    "is_mouse_button_pressed",
-    "get_mouse_position",
-    "warp_mouse",
-    "get_last_mouse_velocity",
-    "set_action_deadzone",
-];
 
 /// Look up a GDScript name in a static `(gdscript_name, rust_expression)` table.
 /// Returns a `MappedCall` wrapping the matched template, or `None`.
@@ -196,133 +179,38 @@ fn map_node_self_method(method: &str, arg_types: &[InferredType]) -> Option<Mapp
             "self.base_mut().emit_signal({{0}}.into(), {payload})"
         )));
     }
+    // Only methods that need special argument treatment (coercions, renames, extra
+    // chained calls) are listed here.  All other Node methods are handled by the
+    // registry fallthrough in map_method_call which uses is_const from the JSON.
     table_lookup(&[
-        // ── Core Node ──────────────────────────────────────────────────────────
+        // Renamed in gdext
         ("get_node",           "self.base().get_node_as::<Node>({0})"),
         ("get_node_or_null",   "self.base().try_get_node_as::<Node>({0})"),
+        // StringName args need .into()
         ("has_node",           "self.base().has_node({0}.into())"),
-        ("add_child",          "self.base_mut().add_child(&{0})"),
-        ("remove_child",       "self.base_mut().remove_child({0})"),
-        ("queue_free",         "self.base_mut().queue_free()"),
-        ("get_parent",         "self.base().get_parent()"),
-        ("get_tree",           "self.base().get_tree()"),
-        ("get_viewport",       "self.base().get_viewport()"),
         ("connect",            "self.base_mut().connect({0}.into(), {1})"),
         ("disconnect",         "self.base_mut().disconnect({0}.into(), {1})"),
         ("set_name",           "self.base_mut().set_name({0}.into())"),
-        ("get_name",           "self.base().get_name()"),
         ("find_child",         "self.base().find_child({0}.into())"),
-        ("get_child_count",    "self.base().get_child_count()"),
+        // Node arg needs &
+        ("add_child",          "self.base_mut().add_child(&{0})"),
+        // Extra chained call on return value
         ("get_children",       "self.base().get_children().iter_shared()"),
-        ("get_child",          "self.base().get_child({0})"),
-        ("duplicate",          "self.base().duplicate_node()"),
-        ("is_inside_tree",     "self.base().is_inside_tree()"),
-        ("set_process",        "self.base_mut().set_process({0})"),
-        ("set_physics_process","self.base_mut().set_physics_process({0})"),
-        // ── Node2D / Node3D spatial ────────────────────────────────────────────
-        ("get_position",       "self.base().get_position()"),
-        ("set_position",       "self.base_mut().set_position({0})"),
-        ("get_rotation",       "self.base().get_rotation()"),
-        ("set_rotation",       "self.base_mut().set_rotation({0})"),
-        ("get_scale",          "self.base().get_scale()"),
-        ("set_scale",          "self.base_mut().set_scale({0})"),
-        ("get_global_position","self.base().get_global_position()"),
-        ("set_global_position","self.base_mut().set_global_position({0})"),
-        ("translate",          "self.base_mut().translate({0})"),
-        ("rotate",             "self.base_mut().rotate({0})"),
-        ("look_at",                 "self.base_mut().look_at({0})"),
-        ("look_at_from_position",   "self.base_mut().look_at_from_position({0}, {1})"),
-        ("rotate_x",                "self.base_mut().rotate_x(({0}) as f32)"),
-        ("rotate_y",                "self.base_mut().rotate_y(({0}) as f32)"),
-        ("rotate_z",                "self.base_mut().rotate_z(({0}) as f32)"),
-        ("to_local",                "self.base().to_local({0})"),
-        ("to_global",               "self.base().to_global({0})"),
-        // ── CharacterBody movement ─────────────────────────────────────────────
-        ("move_and_slide",           "self.base_mut().move_and_slide()"),
-        ("move_and_collide",         "self.base_mut().move_and_collide({0})"),
-        ("is_on_floor",              "self.base().is_on_floor()"),
-        ("is_on_wall",               "self.base().is_on_wall()"),
-        ("is_on_ceiling",            "self.base().is_on_ceiling()"),
-        ("get_slide_collision_count","self.base().get_slide_collision_count()"),
-        ("get_slide_collision",      "self.base_mut().get_slide_collision({0}).unwrap()"),
-        ("get_last_slide_collision", "self.base().get_last_slide_collision()"),
-        ("get_floor_normal",         "self.base().get_floor_normal()"),
-        ("get_wall_normal",          "self.base().get_wall_normal()"),
-        ("apply_floor_snap",         "self.base_mut().apply_floor_snap()"),
-        // ── Area2D / Area3D overlap ────────────────────────────────────────────
-        ("get_overlapping_bodies","self.base().get_overlapping_bodies()"),
-        ("get_overlapping_areas", "self.base().get_overlapping_areas()"),
-        ("has_overlapping_bodies","self.base().has_overlapping_bodies()"),
-        ("has_overlapping_areas", "self.base().has_overlapping_areas()"),
-        ("set_monitoring",        "self.base_mut().set_monitoring({0})"),
-        ("set_monitorable",       "self.base_mut().set_monitorable({0})"),
-        // ── RigidBody physics ──────────────────────────────────────────────────
-        ("apply_central_impulse", "self.base_mut().apply_central_impulse({0})"),
-        ("apply_impulse",         "self.base_mut().apply_impulse({0}, {1})"),
-        ("apply_central_force",   "self.base_mut().apply_central_force({0})"),
-        ("apply_force",           "self.base_mut().apply_force({0}, {1})"),
-        ("apply_torque",          "self.base_mut().apply_torque({0})"),
-        ("apply_torque_impulse",  "self.base_mut().apply_torque_impulse({0})"),
-        ("get_linear_velocity",   "self.base().get_linear_velocity()"),
-        ("set_linear_velocity",   "self.base_mut().set_linear_velocity({0})"),
-        ("get_angular_velocity",  "self.base().get_angular_velocity()"),
-        ("set_angular_velocity",  "self.base_mut().set_angular_velocity({0})"),
-        ("get_gravity_scale",     "self.base().get_gravity_scale()"),
-        ("set_gravity_scale",     "self.base_mut().set_gravity_scale({0})"),
-        // ── CanvasItem / Label / RichTextLabel / UI ────────────────────────────
-        ("set_text",              "self.base_mut().set_text({0}.into())"),
-        ("get_text",              "self.base().get_text()"),
-        ("append_text",           "self.base_mut().append_text({0}.into())"),
-        ("show",                  "self.base_mut().show()"),
-        ("hide",                  "self.base_mut().hide()"),
-        ("set_visible",           "self.base_mut().set_visible({0})"),
-        ("is_visible",            "self.base().is_visible()"),
-        ("clear",                 "self.base_mut().clear()"),
-        // ── Sprite2D ──────────────────────────────────────────────────────────
-        ("set_texture",  "self.base_mut().set_texture({0})"),
-        ("get_texture",  "self.base().get_texture()"),
-        ("set_frame",    "self.base_mut().set_frame({0})"),
-        ("get_frame",    "self.base().get_frame()"),
-        ("set_flip_h",   "self.base_mut().set_flip_h({0})"),
-        ("get_flip_h",   "self.base().get_flip_h()"),
-        ("set_flip_v",   "self.base_mut().set_flip_v({0})"),
-        ("get_flip_v",   "self.base().get_flip_v()"),
-        // ── AnimatedSprite2D ───────────────────────────────────────────────────
-        ("set_animation","self.base_mut().set_animation({0}.into())"),
-        ("get_animation","self.base().get_animation()"),
-        ("play",         "self.base_mut().play()"),
-        ("stop",         "self.base_mut().stop()"),
-        // ── Control / UI ──────────────────────────────────────────────────────
-        ("set_size",                "self.base_mut().set_size({0})"),
-        ("get_size",                "self.base().get_size()"),
-        ("set_custom_minimum_size", "self.base_mut().set_custom_minimum_size({0})"),
-        ("grab_focus",              "self.base_mut().grab_focus()"),
-        ("release_focus",           "self.base_mut().release_focus()"),
-        ("has_focus",               "self.base().has_focus()"),
-        ("set_disabled",    "self.base_mut().set_disabled({0})"),
-        ("is_disabled",     "self.base().is_disabled()"),
-        ("set_pressed",     "self.base_mut().set_pressed({0})"),
-        ("is_pressed",      "self.base().is_pressed()"),
-        ("set_placeholder", "self.base_mut().set_placeholder({0}.into())"),
-        ("get_placeholder", "self.base().get_placeholder()"),
-        ("select_all",      "self.base_mut().select_all()"),
-        ("deselect",        "self.base_mut().deselect()"),
-        ("set_editable",    "self.base_mut().set_editable({0})"),
-        ("is_editable",     "self.base().is_editable()"),
-        ("set_value",       "self.base_mut().set_value({0})"),
-        ("get_value",       "self.base().get_value()"),
-        ("set_min",         "self.base_mut().set_min({0})"),
-        ("set_max",         "self.base_mut().set_max({0})"),
-        ("make_current",            "self.base_mut().make_current()"),
-        ("is_current",              "self.base().is_current()"),
-        ("reset_smoothing",         "self.base_mut().reset_smoothing()"),
-        ("set_zoom",                "self.base_mut().set_zoom({0})"),
-        ("get_zoom",                "self.base().get_zoom()"),
-        ("get_camera_transform",    "self.base().get_camera_transform()"),
-        ("project_ray_origin",      "self.base().project_ray_origin({0})"),
-        ("project_ray_normal",      "self.base().project_ray_normal({0})"),
-        // ── Tween creation ────────────────────────────────────────────────────
-        ("create_tween",            "self.base_mut().create_tween()"),
+        // Float args need cast (GDScript float → gdext f32)
+        ("rotate_x",           "self.base_mut().rotate_x(({0}) as f32)"),
+        ("rotate_y",           "self.base_mut().rotate_y(({0}) as f32)"),
+        ("rotate_z",           "self.base_mut().rotate_z(({0}) as f32)"),
+        // String args need .into()
+        ("set_text",           "self.base_mut().set_text({0}.into())"),
+        ("append_text",        "self.base_mut().append_text({0}.into())"),
+        ("set_animation",      "self.base_mut().set_animation({0}.into())"),
+        ("set_placeholder",    "self.base_mut().set_placeholder({0}.into())"),
+        // Return value needs .unwrap()
+        ("get_slide_collision","self.base_mut().get_slide_collision({0}).unwrap()"),
+        // Property getter aliases: not in the JSON methods array (canonical name differs),
+        // but exposed by gdext as property accessor methods.
+        ("get_flip_h",         "self.base().get_flip_h()"),
+        ("get_flip_v",         "self.base().get_flip_v()"),
     ], method)
 }
 
@@ -519,23 +407,6 @@ fn map_vector4i_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
     ], method)
 }
 
-/// Known singleton class names (other than Input which has its own table).
-const SINGLETON_CLASSES: &[&str] = &[
-    "AudioServer",
-    "RenderingServer",
-    "NavigationServer2D",
-    "NavigationServer3D",
-    "PhysicsServer2D",
-    "PhysicsServer3D",
-    "ProjectSettings",
-    "ResourceLoader",
-    "ResourceSaver",
-    "Time",
-    "OS",
-    "Engine",
-    "DisplayServer",
-    "InputMap",
-];
 
 /// Map Vector2/3/4 method calls.
 fn map_vector_method(method: &str, _: &[InferredType]) -> Option<MappedCall> {
@@ -986,9 +857,9 @@ impl ApiMap for RustGdextApiMap {
         method: &str,
         arg_types: &[InferredType],
     ) -> Option<MappedCall> {
-        // Input singleton methods
+        // Input singleton methods — dispatch any method found in the registry via ::singleton()
         if let InferredType::Class(class) = receiver_type {
-            if class == "Input" && INPUT_SINGLETON_METHODS.contains(&method) {
+            if class == "Input" && builtin_registry().resolve_method("Input", method).is_some() {
                 // get_axis and get_action_strength return f32 in gdext; cast to f64 to match
                 // GDScript's float semantics so the result can be used in f64 arithmetic.
                 if matches!(method, "get_axis" | "get_action_strength") {
@@ -1111,9 +982,10 @@ impl ApiMap for RustGdextApiMap {
             }
         }
 
-        // Known singleton classes — unknown methods dispatch via ::singleton()
+        // Known singleton classes — unknown methods dispatch via ::singleton().
+        // Input is excluded here because it has dedicated dispatch above.
         if let InferredType::Class(class) = receiver_type {
-            if SINGLETON_CLASSES.contains(&class.as_str()) {
+            if class != "Input" && builtin_registry().get(class).map_or(false, |e| e.is_singleton) {
                 let args: Vec<String> = (0..arg_types.len()).map(|i| format!("{{{i}}}")).collect();
                 return Some(MappedCall::new(format!(
                     "{}::singleton().{}({})",
@@ -1254,6 +1126,28 @@ impl ApiMap for RustGdextApiMap {
             if route {
                 if let Some(mc) = map_node_self_method(method, arg_types) {
                     return Some(mc);
+                }
+                // Registry fallthrough: auto-generate self.base()/self.base_mut() for any
+                // method found in the Godot API JSON, using is_const to pick the accessor.
+                // For known classes, resolve through their full inheritance chain.
+                // For user-defined classes (not in registry), try Node → Node2D → Node3D
+                // as generic proxies since all GDScript classes extend a Node subclass.
+                let entry = if reg.is_known(class) {
+                    reg.resolve_method(class, method)
+                } else {
+                    reg.resolve_method("Node", method)
+                        .or_else(|| reg.resolve_method("Node2D", method))
+                        .or_else(|| reg.resolve_method("Node3D", method))
+                };
+                if let Some(entry) = entry {
+                    let args: Vec<String> =
+                        (0..arg_types.len()).map(|i| format!("{{{i}}}")).collect();
+                    let expr = if entry.is_const {
+                        format!("self.base().{method}({})", args.join(", "))
+                    } else {
+                        format!("self.base_mut().{method}({})", args.join(", "))
+                    };
+                    return Some(MappedCall::new(expr));
                 }
                 // Object generic methods for any Node subclass / user class
                 return map_object_method(method, arg_types);
